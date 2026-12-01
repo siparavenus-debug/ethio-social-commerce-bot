@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 
 import { Router } from "express";
-
-import {
-  rateLimit
-} from "express-rate-limit";
+import type { Request } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
+import { createMaintenanceMerchantLoginWiring } from "../services/api-maintenance-merchant-login-wiring.js";
 
 import {
   prisma
@@ -21,19 +21,13 @@ import {
   requireAuth
 } from "../middleware/auth.js";
 
+export function createAuthRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
-const loginRateLimiter =
-  rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 10,
-    standardHeaders: "draft-8",
-    legacyHeaders: false,
-    message: {
-      error:
-        "Too many login attempts. Please try again later."
-    }
-  });
+const maintenanceLoginWiring = createMaintenanceMerchantLoginWiring(runtime);
 
 /*
  * POST /auth/activate-owner
@@ -42,8 +36,12 @@ const loginRateLimiter =
  */
 router.post(
   "/activate-owner",
-  loginRateLimiter,
-  async (req, res) => {
+  maintenanceLoginWiring.sharedLoginLimiter,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime,
+    "POST /auth/activate-owner",
+    [],
+    async (req, res) => {
     try {
       const token =
         typeof req.body?.token === "string"
@@ -162,7 +160,9 @@ router.post(
           "Merchant owner activation failed"
       });
     }
-  }
+    },
+    reportUnresolved
+  )
 );
 
 /*
@@ -170,70 +170,8 @@ router.post(
  */
 router.post(
   "/login",
-  loginRateLimiter,
-  async (req, res) => {
-    try {
-      const email =
-        typeof req.body?.email === "string"
-          ? req.body.email.trim()
-          : "";
-
-      const password =
-        typeof req.body?.password === "string"
-          ? req.body.password
-          : "";
-
-      if (!email || !password) {
-        res.status(400).json({
-          error:
-            "Email and password are required"
-        });
-
-        return;
-      }
-
-      const user =
-        await authenticateUser(
-          email,
-          password
-        );
-
-      if (!user) {
-        res.status(401).json({
-          error:
-            "Invalid email or password"
-        });
-
-        return;
-      }
-
-      const token =
-        createAuthToken(user);
-
-      res.json({
-        token,
-        user: {
-          id: user.id,
-          merchantId:
-            user.merchantId,
-          email: user.email,
-          displayName:
-            user.displayName,
-          role: user.role
-        }
-      });
-    } catch (error) {
-      console.error(
-        "Merchant login failed:",
-        error
-      );
-
-      res.status(500).json({
-        error:
-          "Authentication service failed"
-      });
-    }
-  }
+  maintenanceLoginWiring.sharedLoginLimiter,
+  maintenanceLoginWiring.merchantLoginHandler
 );
 
 /*
@@ -245,8 +183,11 @@ router.post(
  */
 router.patch(
   "/password",
-  requireAuth,
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime,
+    "PATCH /auth/password",
+    [requireAuth],
+    async (req, res) => {
     try {
       const userId =
         req.auth?.id;
@@ -387,7 +328,9 @@ router.patch(
           "Password change failed"
       });
     }
-  }
+    },
+    reportUnresolved
+  )
 );
 
 /*
@@ -395,12 +338,14 @@ router.patch(
  */
 router.get(
   "/me",
-  requireAuth,
-  (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime,
+    "GET /auth/me",
+    [requireAuth],
+    async (req, res) => {
     if (!req.auth) {
       res.status(401).json({
-        error:
-          "Authentication required"
+        error:          "Authentication required"
       });
 
       return;
@@ -409,7 +354,10 @@ router.get(
     res.json({
       user: req.auth
     });
-  }
+  },
+    reportUnresolved
+  )
 );
 
-export default router;
+return router;
+}

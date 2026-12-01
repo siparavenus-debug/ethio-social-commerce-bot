@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createPlatformBillingEvent } from "../src/services/platform-billing-notification-events.js";
 import { finalizePlatformBillingNotification } from "../src/services/platform-billing-notification-finalization.js";
 
-async function createFixture() {
+async function createFixture(injectRollbackFailure = false) {
   const suffix = randomUUID();
 
   const merchant = await prisma.merchant.create({
@@ -71,7 +71,7 @@ async function createFixture() {
       merchantId: merchant.id,
       type: "INVOICE_ISSUED",
       sourceId: randomUUID(),
-      occurrenceKey: `B635:INVOICE_ISSUED:${randomUUID()}`
+      occurrenceKey: `B635:INVOICE_ISSUED:${injectRollbackFailure ? "ROLLBACK:" : ""}${randomUUID()}`
     })
   );
 
@@ -506,33 +506,8 @@ describe("B6.3/B6.4 finalization", () => {
     expect(after.quarantine).toBeNull();
   });
   it("rolls back partial finalization writes after a database failure", async () => {
-    const fixture = await createFixture();
-
-    const triggerName = `b635_rollback_${randomUUID().replace(/-/g, "")}`;
-    const functionName = `${triggerName}_fn`;
-
-    try {
-      await prisma.$executeRawUnsafe(`
-        CREATE FUNCTION "${functionName}"()
-        RETURNS trigger
-        LANGUAGE plpgsql
-        AS $$
-        BEGIN
-          IF NEW.id = '${fixture.notification.id}'
-             AND NEW.status = 'REVIEW_REQUIRED' THEN
-            RAISE EXCEPTION 'B635_INJECTED_NOTIFICATION_FAILURE';
-          END IF;
-          RETURN NEW;
-        END;
-        $$
-      `);
-
-      await prisma.$executeRawUnsafe(`
-        CREATE TRIGGER "${triggerName}"
-        BEFORE UPDATE ON "PlatformBillingNotification"
-        FOR EACH ROW
-        EXECUTE FUNCTION "${functionName}"()
-      `);
+    const fixture = await createFixture(true);
+    {
 
       await expect(
         finalizePlatformBillingNotification(
@@ -544,7 +519,7 @@ describe("B6.3/B6.4 finalization", () => {
             reason: "TIMEOUT"
           }
         )
-      ).rejects.toThrow();
+      ).rejects.toThrow(/B635_INJECTED_NOTIFICATION_FAILURE/);
 
       const delivery =
         await prisma.platformBillingNotificationDelivery.findUniqueOrThrow({
@@ -564,13 +539,6 @@ describe("B6.3/B6.4 finalization", () => {
       expect(delivery.attempts[0].outcome).toBe("REQUEST_STARTED");
       expect(delivery.attempts[0].responseReceivedAt).toBeNull();
       expect(delivery.quarantine).toBeNull();
-    } finally {
-      await prisma.$executeRawUnsafe(
-        `DROP TRIGGER IF EXISTS "${triggerName}" ON "PlatformBillingNotification"`
-      );
-      await prisma.$executeRawUnsafe(
-        `DROP FUNCTION IF EXISTS "${functionName}"()`
-      );
     }
   });
 });

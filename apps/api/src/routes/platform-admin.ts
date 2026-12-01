@@ -15,6 +15,10 @@ import {
 } from "@ethio-commerce/database";
 
 import { Router } from "express";
+import type { Request } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 
 import {
   requirePlatformAuth,
@@ -70,7 +74,11 @@ import {
   encryptMerchantInvitation
 } from "../services/merchant-invitation-encryption.js";
 
-import platformBillingNotificationDeliveriesRouter from "./platform-billing-notification-deliveries.js";
+import { createPlatformBillingNotificationDeliveriesRouter } from "./platform-billing-notification-deliveries.js";
+export function createPlatformAdminRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
 const MAX_PHONE_LENGTH = 50;
@@ -109,9 +117,11 @@ function normalizeRouteParam(
     : "";
 }
 
-router.use(requirePlatformAuth);
+router.use(createMaintenanceOrdinaryMiddleware(
+  runtime, "platform-admin:requirePlatformAuth", requirePlatformAuth, reportUnresolved
+));
 
-router.use(platformBillingNotificationDeliveriesRouter);
+router.use(createPlatformBillingNotificationDeliveriesRouter(runtime, reportUnresolved));
 
 /*
  * Platform administration is intentionally separate
@@ -124,11 +134,13 @@ router.use(platformBillingNotificationDeliveriesRouter);
 
 router.get(
   "/audit",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/audit",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN"
-  ),
-  async (_req, res) => {
+  )],
+    async (_req, res) => {
     try {
       const auditLogs =
         await prisma.platformAuditLog.findMany({
@@ -156,7 +168,9 @@ router.get(
           "Failed to load platform audit log"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 
@@ -166,12 +180,14 @@ const INVITATION_DELIVERY_STATUSES =
 
 router.get(
   "/merchant-invitations/deliveries",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/merchant-invitations/deliveries",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     const rawStatus = req.query.status;
 
     const status =
@@ -248,17 +264,21 @@ router.get(
         error: "Failed to load invitation deliveries"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/billing/work/summary",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/work/summary",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (_req, res) => {
+  )],
+    async (_req, res) => {
     try {
       const now =
         new Date();
@@ -360,17 +380,21 @@ router.get(
           "Failed to load billing work summary"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/billing/settlements/review",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/settlements/review",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (_req, res) => {
+  )],
+    async (_req, res) => {
     try {
       const settlements =
         await prisma.merchantSettlement.findMany({
@@ -403,17 +427,21 @@ router.get(
           "Failed to load settlements requiring review"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/billing/settlements/resolved",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/settlements/resolved",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (_req, res) => {
+  )],
+    async (_req, res) => {
     try {
       const settlements =
         await prisma.merchantSettlement.findMany({
@@ -451,17 +479,21 @@ router.get(
           "Failed to load resolved settlements"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/billing/invoices/draft",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/invoices/draft",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (_req, res) => {
+  )],
+    async (_req, res) => {
     try {
       const invoices =
         await prisma.merchantInvoice.findMany({
@@ -492,17 +524,21 @@ router.get(
           "Failed to load draft invoices"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/billing/invoices/awaiting-payment",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/invoices/awaiting-payment",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (_req, res) => {
+  )],
+    async (_req, res) => {
     try {
       const invoices =
         await prisma.merchantInvoice.findMany({
@@ -533,16 +569,20 @@ router.get(
           "Failed to load invoices awaiting payment"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/billing/revenue/monthly-summary",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/revenue/monthly-summary",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const month =
         typeof req.query.month === "string"
@@ -705,16 +745,20 @@ router.get(
           "Failed to load monthly platform revenue summary"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/billing/revenue/range-summary",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/revenue/range-summary",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const start =
         typeof req.query.start === "string"
@@ -879,16 +923,20 @@ router.get(
           "Failed to load platform revenue range summary"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/billing/revenue/range",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/revenue/range",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const start =
         typeof req.query.start === "string"
@@ -1005,16 +1053,20 @@ router.get(
           "Failed to load platform revenue range"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/billing/revenue",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/revenue",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN"
-  ),
-  async (_req, res) => {
+  )],
+    async (_req, res) => {
     try {
       const invoices =
         await prisma.merchantInvoice.findMany({
@@ -1045,16 +1097,20 @@ router.get(
           "Failed to load platform revenue"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/billing/overdue/range",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/overdue/range",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const start =
         typeof req.query.start === "string"
@@ -1171,16 +1227,20 @@ router.get(
           "Failed to load platform overdue range"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/billing/overdue/range-summary",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/overdue/range-summary",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const start =
         typeof req.query.start === "string"
@@ -1325,16 +1385,20 @@ router.get(
           "Failed to load platform overdue range summary"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/billing/overdue",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/overdue",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN"
-  ),
-  async (_req, res) => {
+  )],
+    async (_req, res) => {
     try {
       const invoices =
         await prisma.merchantInvoice.findMany({
@@ -1365,13 +1429,17 @@ router.get(
           "Failed to load overdue invoices"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.post(
   "/merchant-onboarding/:applicationId/approve",
-  requirePlatformRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /platform/merchant-onboarding/:applicationId/approve",
+    [requirePlatformRole("OWNER", "ADMIN")],
+    async (req, res) => {
     const applicationId = normalizeRouteParam(
       req.params.applicationId
     );
@@ -1531,13 +1599,17 @@ router.post(
         error: "Failed to approve merchant onboarding application"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.post(
   "/merchant-onboarding/:applicationId/discard",
-  requirePlatformRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /platform/merchant-onboarding/:applicationId/discard",
+    [requirePlatformRole("OWNER", "ADMIN")],
+    async (req, res) => {
     const applicationId = normalizeRouteParam(
       req.params.applicationId
     );
@@ -1674,13 +1746,17 @@ router.post(
           "Failed to discard merchant onboarding application"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.post(
   "/merchant-onboarding/:applicationId/reject",
-  requirePlatformRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /platform/merchant-onboarding/:applicationId/reject",
+    [requirePlatformRole("OWNER", "ADMIN")],
+    async (req, res) => {
     const applicationId =
       normalizeRouteParam(req.params.applicationId);
 
@@ -1801,13 +1877,17 @@ router.post(
           "Failed to reject merchant onboarding application"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.patch(
   "/merchant-onboarding/:applicationId",
-  requirePlatformRole("OWNER", "ADMIN", "STAFF"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /platform/merchant-onboarding/:applicationId",
+    [requirePlatformRole("OWNER", "ADMIN", "STAFF")],
+    async (req, res) => {
     const applicationId =
       normalizeRouteParam(req.params.applicationId);
     const actorPlatformUserId = req.platformAuth?.id;
@@ -2048,17 +2128,21 @@ router.patch(
         error: "Failed to correct merchant onboarding application"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/merchant-onboarding",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/merchant-onboarding",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (_req, res) => {
+  )],
+    async (_req, res) => {
     try {
       const applications =
         await prisma.merchantOnboardingApplication.findMany({
@@ -2100,13 +2184,17 @@ router.get(
           "Failed to load merchant onboarding applications"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.post(
   "/merchant-onboarding",
-  requirePlatformRole("OWNER", "ADMIN", "STAFF"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /platform/merchant-onboarding",
+    [requirePlatformRole("OWNER", "ADMIN", "STAFF")],
+    async (req, res) => {
     const name =
       typeof req.body?.name === "string"
         ? req.body.name.trim()
@@ -2246,17 +2334,21 @@ router.post(
         error: "Failed to submit merchant onboarding application"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/merchants",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/merchants",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (_req, res) => {
+  )],
+    async (_req, res) => {
     try {
       const merchants =
         await prisma.merchant.findMany({
@@ -2320,17 +2412,21 @@ router.get(
           "Failed to load platform merchants"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/merchants/:merchantId",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/merchants/:merchantId",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const merchantId =
         normalizeRouteParam(req.params.merchantId);
@@ -2401,15 +2497,19 @@ router.get(
           "Failed to load platform merchant"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.patch(
   "/merchants/:merchantId/owner/password",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /platform/merchants/:merchantId/owner/password",
+    [requirePlatformRole(
     "OWNER"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const actorPlatformUserId =
         req.platformAuth?.id;
@@ -2558,16 +2658,20 @@ router.patch(
           "Failed to reset merchant owner password"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.post(
   "/merchants/:merchantId/subscription",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /platform/merchants/:merchantId/subscription",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const actorPlatformUserId =
         req.platformAuth?.id;
@@ -2760,16 +2864,20 @@ router.post(
         error: message
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.patch(
   "/merchants/:merchantId/subscription/status",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /platform/merchants/:merchantId/subscription/status",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const actorPlatformUserId =
         req.platformAuth?.id;
@@ -2844,16 +2952,20 @@ router.patch(
         error: message
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.patch(
   "/merchants/:merchantId/account/status",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /platform/merchants/:merchantId/account/status",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const actorPlatformUserId =
         req.platformAuth?.id;
@@ -2940,17 +3052,21 @@ router.patch(
         error: message
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.get(
   "/plans",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/plans",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (_req, res) => {
+  )],
+    async (_req, res) => {
     try {
       const plans =
         await prisma.subscriptionPlan.findMany({
@@ -2991,15 +3107,19 @@ router.get(
           "Failed to load subscription plans"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.post(
   "/plans",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /platform/plans",
+    [requirePlatformRole(
     "OWNER"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const actorPlatformUserId =
         req.platformAuth?.id;
@@ -3098,15 +3218,19 @@ router.post(
         error: message
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.patch(
   "/plans/:planId",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /platform/plans/:planId",
+    [requirePlatformRole(
     "OWNER"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const actorPlatformUserId =
         req.platformAuth?.id;
@@ -3206,15 +3330,19 @@ router.patch(
         error: message
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 router.patch(
   "/plans/:planId/active-state",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /platform/plans/:planId/active-state",
+    [requirePlatformRole(
     "OWNER"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const actorPlatformUserId =
         req.platformAuth?.id;
@@ -3279,7 +3407,9 @@ router.patch(
         error: message
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 
@@ -3288,12 +3418,14 @@ router.patch(
  */
 router.get(
   "/merchants/:merchantId/billing/commissions",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/merchants/:merchantId/billing/commissions",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const merchantId =
         normalizeRouteParam(req.params.merchantId);
@@ -3327,7 +3459,9 @@ router.get(
           "Failed to load platform merchant commissions"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 /*
@@ -3339,12 +3473,14 @@ router.get(
  */
 router.get(
   "/merchants/:merchantId/billing/invoices",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/merchants/:merchantId/billing/invoices",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const merchantId =
         normalizeRouteParam(req.params.merchantId);
@@ -3384,7 +3520,9 @@ router.get(
           "Failed to load platform merchant invoices"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 /*
@@ -3394,12 +3532,14 @@ router.get(
  */
 router.get(
   "/merchants/:merchantId/billing/settlements",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/merchants/:merchantId/billing/settlements",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const merchantId =
         normalizeRouteParam(req.params.merchantId);
@@ -3439,7 +3579,9 @@ router.get(
           "Failed to load platform merchant settlements"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 /*
@@ -3457,12 +3599,14 @@ router.get(
  */
 router.get(
   "/merchants/:merchantId/billing/settlements/:settlementId/evidence",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/merchants/:merchantId/billing/settlements/:settlementId/evidence",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const merchantId =
         normalizeRouteParam(req.params.merchantId);
@@ -3593,7 +3737,9 @@ router.get(
           "Failed to read settlement receipt evidence"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 
@@ -3607,12 +3753,14 @@ router.get(
  */
 router.post(
   "/merchants/:merchantId/billing/invoices",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /platform/merchants/:merchantId/billing/invoices",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const actorPlatformUserId =
         req.platformAuth?.id;
@@ -3803,7 +3951,9 @@ router.post(
         error: message
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 /*
@@ -3813,12 +3963,14 @@ router.post(
  */
 router.post(
   "/merchants/:merchantId/billing/invoices/:invoiceId/open",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /platform/merchants/:merchantId/billing/invoices/:invoiceId/open",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const actorPlatformUserId =
         req.platformAuth?.id;
@@ -3878,7 +4030,9 @@ router.post(
         error: message
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 /*
@@ -3887,12 +4041,14 @@ router.post(
  */
 router.post(
   "/merchants/:merchantId/billing/invoices/:invoiceId/overdue",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /platform/merchants/:merchantId/billing/invoices/:invoiceId/overdue",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const actorPlatformUserId =
         req.platformAuth?.id;
@@ -3952,7 +4108,9 @@ router.post(
         error: message
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 /*
@@ -3965,12 +4123,14 @@ router.post(
  */
 router.post(
   "/merchants/:merchantId/billing/settlements/:settlementId/verify",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /platform/merchants/:merchantId/billing/settlements/:settlementId/verify",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const actorPlatformUserId =
         req.platformAuth?.id;
@@ -4049,7 +4209,9 @@ router.post(
         error: message
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
 /*
@@ -4059,12 +4221,14 @@ router.post(
  */
 router.post(
   "/merchants/:merchantId/billing/settlements/:settlementId/reject",
-  requirePlatformRole(
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /platform/merchants/:merchantId/billing/settlements/:settlementId/reject",
+    [requirePlatformRole(
     "OWNER",
     "ADMIN",
     "STAFF"
-  ),
-  async (req, res) => {
+  )],
+    async (req, res) => {
     try {
       const actorPlatformUserId =
         req.platformAuth?.id;
@@ -4143,7 +4307,10 @@ router.post(
         error: message
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
-export default router;
+return router;
+}

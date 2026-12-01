@@ -1113,3 +1113,69 @@ model TelegramBotOwnershipReservation {
   @@index([botIdentityId, status])
   @@index([merchantId, status])
 }
+
+enum ApiMaintenanceState {
+  NORMAL
+  DRAINING
+  QUIESCENT
+}
+
+enum ApiMaintenanceAdmissionStatus {
+  ACTIVE
+  COMPLETED
+  REVIEW_REQUIRED
+}
+
+enum ApiMaintenanceVerificationStatus {
+  ISSUED
+  CONSUMED
+  REVOKED
+  EXPIRED
+}
+
+model ApiMaintenanceControl {
+  id          String              @id
+  state       ApiMaintenanceState @default(NORMAL)
+  generation  Int                 @default(0)
+  activatedAt DateTime?
+  activatedBy String?
+  reason      String?
+  updatedAt   DateTime            @updatedAt
+  releasedAt  DateTime?
+}
+
+model ApiMaintenanceAdmission {
+  id              String                        @id @default(cuid())
+  generation      Int
+  instanceId      String
+  capabilityHash  String                        @unique
+  status          ApiMaintenanceAdmissionStatus @default(ACTIVE)
+  admittedAt      DateTime                      @default(now())
+  lastHeartbeatAt DateTime                      @default(now())
+  expiresAt       DateTime
+  completedAt     DateTime?
+  requestCategory String
+
+  @@index([status, generation])
+  @@index([instanceId, status])
+  @@index([generation, admittedAt])
+}
+
+model ApiMaintenanceVerification {
+  id               String                           @id @default(cuid())
+  generation       Int
+  status           ApiMaintenanceVerificationStatus @default(ISSUED)
+  verifiedBy       String
+  verifiedAt       DateTime                         @default(now())
+  expiresAt        DateTime
+  evidenceReference String
+  evidenceDigest    String
+  consumedAt       DateTime?
+  revokedAt        DateTime?
+  revokedBy        String?
+  revocationReason String?
+
+  @@index([generation, status])
+  @@index([status, expiresAt])
+}
+

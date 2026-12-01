@@ -1,5 +1,9 @@
-
+﻿
 import { Router } from "express";
+import type { Request } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 import {
   prisma,
   PaymentProvider,
@@ -16,11 +20,19 @@ import {
 requireMerchantEntitlement
 } from "../middleware/subscription-entitlement.js";
 
+export function createPaymentMethodsRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
-router.use(requireAuth);
+router.use(createMaintenanceOrdinaryMiddleware(
+  runtime, "payment-methods:requireAuth", requireAuth, reportUnresolved
+));
 
-router.get("/:merchantId/payment-methods", requireMerchantAccess,async (req, res) => {
+router.get("/:merchantId/payment-methods", ...createMaintenanceOrdinaryRouteChain(
+  runtime, "GET /merchants/:merchantId/payment-methods",
+  [requireMerchantAccess], async (req, res) => {
   try {
     const merchantId = String(req.params.merchantId);
 
@@ -53,17 +65,17 @@ router.get("/:merchantId/payment-methods", requireMerchantAccess,async (req, res
     res.status(500).json({
       error: "Failed to list payment methods"
     });
-  }
-});
+  }}, reportUnresolved)
+);
 
 router.post(
   "/:merchantId/payment-methods",
-  requireMerchantAccess,
-  requireMerchantEntitlement(
-    "MUTATE_COMMERCE_CONFIG"
-  ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /merchants/:merchantId/payment-methods",
+    [requireMerchantAccess, requireMerchantEntitlement(
+      "MUTATE_COMMERCE_CONFIG"
+    ), requireRole("OWNER", "ADMIN")],
+    async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const {
@@ -187,16 +199,16 @@ router.post(
         error: "Failed to create payment method"
       });
     }
-  });
+  }, reportUnresolved));
 
 router.patch(
   "/:merchantId/payment-methods/:paymentMethodId",
-  requireMerchantAccess,
-  requireMerchantEntitlement(
-    "MUTATE_COMMERCE_CONFIG"
-  ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /merchants/:merchantId/payment-methods/:paymentMethodId",
+    [requireMerchantAccess, requireMerchantEntitlement(
+      "MUTATE_COMMERCE_CONFIG"
+    ), requireRole("OWNER", "ADMIN")],
+    async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const paymentMethodId = String(req.params.paymentMethodId);
@@ -341,7 +353,8 @@ router.patch(
         error: "Failed to update payment method"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
-export default router;
+return router;
+}

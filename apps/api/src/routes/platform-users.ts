@@ -16,21 +16,43 @@ import {
     hashPassword
   } from "../services/auth.js";
 
-  const router =
-    Router();
+  import type { Request } from "express";
+  import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+  import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+  import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
+
+  export function createPlatformUsersRouter(
+    runtime: ApiMaintenanceRuntime,
+    reportUnresolved: (error: unknown, request: Request) => void
+  ) {
+    const router =
+      Router();
 
   router.use(
-    requirePlatformAuth
+    createMaintenanceOrdinaryMiddleware(
+      runtime,
+      "platform-users:requirePlatformAuth",
+      requirePlatformAuth,
+      reportUnresolved
+    )
   );
 
   router.use(
-    requirePlatformRole(
-      "OWNER"
+    createMaintenanceOrdinaryMiddleware(
+      runtime,
+      "platform-users:requirePlatformRole:OWNER",
+      requirePlatformRole(
+        "OWNER"
+      ),
+      reportUnresolved
     )
   );
 
   router.get(
     "/",
+    ...createMaintenanceOrdinaryRouteChain(
+      runtime, "GET /platform/users/",
+      [],
     async (_req, res) => {
       try {
         const users =
@@ -62,11 +84,14 @@ import {
             "Failed to load platform users"
         });
       }
-    }
+    }, reportUnresolved)
   );
 
   router.post(
     "/",
+    ...createMaintenanceOrdinaryRouteChain(
+      runtime, "POST /platform/users/",
+      [],
     async (req, res) => {
       try {
         const email =
@@ -236,11 +261,14 @@ import {
             "Failed to create platform user"
         });
       }
-    }
+    }, reportUnresolved)
   );
 
   router.patch(
     "/:userId",
+    ...createMaintenanceOrdinaryRouteChain(
+      runtime, "PATCH /platform/users/:userId",
+      [],
     async (req, res) => {
       try {
         const userId =
@@ -419,11 +447,14 @@ import {
             "Failed to update platform user"
         });
       }
-    }
+    }, reportUnresolved)
   );
 
   router.patch(
     "/:userId/password",
+    ...createMaintenanceOrdinaryRouteChain(
+      runtime, "PATCH /platform/users/:userId/password",
+      [],
     async (req, res) => {
       try {
         const userId =
@@ -526,7 +557,8 @@ import {
             "Failed to reset platform user password"
         });
       }
-    }
+    }, reportUnresolved)
   );
 
-  export default router;
+    return router;
+  }

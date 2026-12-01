@@ -1,4 +1,8 @@
 import { Router } from "express";
+import type { Request } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 
 import {
   MerchantUserRole,
@@ -15,9 +19,15 @@ import {
   hashPassword
 } from "../services/auth.js";
 
+export function createMerchantUsersRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
-router.use(requireAuth);
+router.use(createMaintenanceOrdinaryMiddleware(
+  runtime, "merchant-users:requireAuth", requireAuth, reportUnresolved
+));
 
 /*
  * GET /:merchantId/users
@@ -26,9 +36,11 @@ router.use(requireAuth);
  */
 router.get(
   "/:merchantId/users",
-  requireMerchantAccess,
-  requireRole("OWNER"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/users", [
+      requireMerchantAccess,
+      requireRole("OWNER")
+    ], async (req, res) => {
     try {
       const merchantId =
         String(req.params.merchantId);
@@ -66,7 +78,7 @@ router.get(
           "Failed to load merchant users"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -76,9 +88,11 @@ router.get(
  */
 router.get(
   "/:merchantId/users/:userId",
-  requireMerchantAccess,
-  requireRole("OWNER"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/users/:userId", [
+      requireMerchantAccess,
+      requireRole("OWNER")
+    ], async (req, res) => {
     try {
       const merchantId =
         String(req.params.merchantId);
@@ -125,7 +139,7 @@ router.get(
           "Failed to load merchant user"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -135,9 +149,11 @@ router.get(
  */
 router.post(
   "/:merchantId/users",
-  requireMerchantAccess,
-  requireRole("OWNER"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /merchants/:merchantId/users", [
+      requireMerchantAccess,
+      requireRole("OWNER")
+    ], async (req, res) => {
     try {
       const merchantId =
         String(req.params.merchantId);
@@ -282,7 +298,7 @@ router.post(
           "Failed to create merchant user"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -293,9 +309,11 @@ router.post(
  */
 router.patch(
   "/:merchantId/users/:userId",
-  requireMerchantAccess,
-  requireRole("OWNER"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /merchants/:merchantId/users/:userId", [
+      requireMerchantAccess,
+      requireRole("OWNER")
+    ], async (req, res) => {
     try {
       const merchantId =
         String(req.params.merchantId);
@@ -513,7 +531,7 @@ router.patch(
           "Failed to update merchant user"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -523,9 +541,11 @@ router.patch(
  */
 router.delete(
   "/:merchantId/users/:userId",
-  requireMerchantAccess,
-  requireRole("OWNER"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "DELETE /merchants/:merchantId/users/:userId", [
+      requireMerchantAccess,
+      requireRole("OWNER")
+    ], async (req, res) => {
     try {
       const merchantId =
         String(req.params.merchantId);
@@ -592,7 +612,6 @@ router.delete(
         }
       );
 
-      res.sendStatus(204);
     } catch (error) {
       console.error(
         "Failed to delete merchant user:",
@@ -603,8 +622,12 @@ router.delete(
         error:
           "Failed to delete merchant user"
       });
+      return;
     }
-  }
+
+    res.sendStatus(204);
+  }, reportUnresolved)
 );
 
-export default router;
+return router;
+}

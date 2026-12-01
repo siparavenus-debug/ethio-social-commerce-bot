@@ -1,12 +1,10 @@
 import { Router } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
+import { createMaintenanceRateLimiter } from "../services/api-maintenance-rate-limiter.js";
 
 import {
-  rateLimit
-} from "express-rate-limit";
-
-import {
-  prisma
-} from "@ethio-commerce/database";
+  prisma} from "@ethio-commerce/database";
 
 import {
   hashPassword,
@@ -22,18 +20,20 @@ import {
   requirePlatformAuth
 } from "../middleware/platform-auth.js";
 
+export function createPlatformAuthRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: import("express").Request) => void
+) {
 const router = Router();
 
 const platformLoginRateLimiter =
-  rateLimit({
+  createMaintenanceRateLimiter({
+    execution: runtime.middlewareExecution,
     windowMs: 15 * 60 * 1000,
     limit: 10,
-    standardHeaders: "draft-8",
-    legacyHeaders: false,
     message: {
       error:
-        "Too many login attempts. Please try again later."
-    }
+        "Too many login attempts. Please try again later."    }
   });
 
 /*
@@ -47,11 +47,10 @@ const platformLoginRateLimiter =
 router.post(
   "/login",
   platformLoginRateLimiter,
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(runtime, "POST /platform/auth/login", [], async (req, res) => {
     try {
       const email =
-        typeof req.body?.email === "string"
-          ? req.body.email.trim()
+        typeof req.body?.email === "string"          ? req.body.email.trim()
           : "";
 
       const password =
@@ -108,11 +107,10 @@ router.post(
           "Platform authentication service failed"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
-/*
- * PATCH /platform/auth/password
+/* * PATCH /platform/auth/password
  *
  * A platform administrator may change only their own
  * password. Successful rotation increments tokenVersion,
@@ -120,12 +118,10 @@ router.post(
  */
 router.patch(
   "/password",
-  requirePlatformAuth,
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(runtime, "PATCH /platform/auth/password", [requirePlatformAuth], async (req, res) => {
     try {
       const platformUserId =
         req.platformAuth?.id;
-
       if (!platformUserId) {
         res.status(401).json({
           error:
@@ -261,20 +257,17 @@ router.patch(
           "Platform password change failed"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
-/*
- * GET /platform/auth/me
+/* * GET /platform/auth/me
  */
 router.get(
   "/me",
-  requirePlatformAuth,
-  (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(runtime, "GET /platform/auth/me", [requirePlatformAuth], async (req, res) => {
     if (!req.platformAuth) {
       res.status(401).json({
-        error:
-          "Platform authentication required"
+        error:          "Platform authentication required"
       });
 
       return;
@@ -283,7 +276,8 @@ router.get(
     res.json({
       user: req.platformAuth
     });
-  }
+  }, reportUnresolved)
 );
 
-export default router;
+return router;
+}

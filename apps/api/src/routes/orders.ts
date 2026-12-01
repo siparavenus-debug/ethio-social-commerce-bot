@@ -1,4 +1,8 @@
 import { Router } from "express";
+import type { Request } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 import { prisma } from "@ethio-commerce/database";
 import { sendTelegramMessage } from "../services/telegram.js";
 
@@ -23,16 +27,23 @@ import {
   requireMerchantEntitlement
 } from "../middleware/subscription-entitlement.js";
 
+export function createOrdersRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
-router.use(requireAuth);
+router.use(createMaintenanceOrdinaryMiddleware(
+  runtime, "orders:requireAuth", requireAuth, reportUnresolved
+));
 
 /**
  * List merchant orders.
  *
  * GET /merchants/:merchantId/orders
  */
-router.get("/:merchantId/orders", requireMerchantAccess, async (req, res) => {
+router.get("/:merchantId/orders", ...createMaintenanceOrdinaryRouteChain(
+  runtime, "GET /merchants/:merchantId/orders", [requireMerchantAccess], async (req, res) => {
   try {
     const merchantId = String(req.params.merchantId);
 
@@ -64,14 +75,15 @@ router.get("/:merchantId/orders", requireMerchantAccess, async (req, res) => {
       error: "Failed to list orders"
     });
   }
-});
+}, reportUnresolved));
 
 /**
  * Get one merchant order.
  *
  * GET /merchants/:merchantId/orders/:orderId
  */
-router.get("/:merchantId/orders/:orderId", requireMerchantAccess, async (req, res) => {
+router.get("/:merchantId/orders/:orderId", ...createMaintenanceOrdinaryRouteChain(
+  runtime, "GET /merchants/:merchantId/orders/:orderId", [requireMerchantAccess], async (req, res) => {
   try {
     const merchantId = String(req.params.merchantId);
     const orderId = String(req.params.orderId);
@@ -107,7 +119,7 @@ router.get("/:merchantId/orders/:orderId", requireMerchantAccess, async (req, re
       error: "Failed to get order"
     });
   }
-});
+}, reportUnresolved));
 
 /**
  * Create an order.
@@ -133,12 +145,14 @@ router.get("/:merchantId/orders/:orderId", requireMerchantAccess, async (req, re
  */
 router.post(
   "/:merchantId/orders",
+  ...createMaintenanceOrdinaryRouteChain(
+  runtime, "POST /merchants/:merchantId/orders", [
   requireMerchantAccess,
   requireMerchantEntitlement(
     "CREATE_COMMERCE"
   ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN")
+  ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const {
@@ -477,7 +491,7 @@ router.post(
             : "Failed to create order"
       });
     }
-  });
+  }, reportUnresolved));
 
 /**
  * Update order fulfillment status.
@@ -491,8 +505,10 @@ router.post(
  */
 router.post(
   "/:merchantId/orders/:orderId/status",
-  requireMerchantAccess, requireRole("OWNER", "ADMIN", "STAFF"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+  runtime, "POST /merchants/:merchantId/orders/:orderId/status", [
+  requireMerchantAccess, requireRole("OWNER", "ADMIN", "STAFF")
+  ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const orderId = String(req.params.orderId);
@@ -672,8 +688,7 @@ router.post(
             : "Failed to update order status"
       });
     }
-  }
-);
+  }, reportUnresolved));
 
 /**
  * Confirm customer delivery using the customer-held code.
@@ -687,9 +702,11 @@ router.post(
  */
 router.post(
   "/:merchantId/orders/:orderId/delivery-confirmation",
+  ...createMaintenanceOrdinaryRouteChain(
+  runtime, "POST /merchants/:merchantId/orders/:orderId/delivery-confirmation", [
   requireMerchantAccess,
-  requireRole("OWNER", "ADMIN", "STAFF"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN", "STAFF")
+  ], async (req, res) => {
     try {
       const merchantId =
         String(req.params.merchantId);
@@ -1031,8 +1048,7 @@ router.post(
             : "Failed to confirm order delivery"
       });
     }
-  }
-);
+  }, reportUnresolved));
 
 /**
  * Rotate and resend the delivery confirmation code.
@@ -1044,9 +1060,11 @@ router.post(
  */
 router.post(
   "/:merchantId/orders/:orderId/delivery-confirmation/resend",
+  ...createMaintenanceOrdinaryRouteChain(
+  runtime, "POST /merchants/:merchantId/orders/:orderId/delivery-confirmation/resend", [
   requireMerchantAccess,
-  requireRole("OWNER", "ADMIN", "STAFF"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN", "STAFF")
+  ], async (req, res) => {
     try {
       const merchantId =
         String(req.params.merchantId);
@@ -1368,7 +1386,7 @@ router.post(
             : "Failed to rotate delivery confirmation code"
       });
     }
-  }
-);
+  }, reportUnresolved));
 
-export default router;
+return router;
+}

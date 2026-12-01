@@ -1,9 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type {
-    Server
-} from "node:http";
-
-import express from "express";
+import { startRouteTestHarness, type RouteTestHarness } from "./helpers/maintenance-route-test-harness.js";
 
 import {
     MerchantInvoiceStatus,
@@ -27,11 +23,8 @@ import {
     it
 } from "vitest";
 
-import platformAdminRouter
-    from "../src/routes/platform-admin.js";
-
-import authRouter
-    from "../src/routes/auth.js";
+import { createPlatformAdminRouter } from "../src/routes/platform-admin.js";
+import { createAuthRouter } from "../src/routes/auth.js";
 
 import {
     authenticateUser,
@@ -61,8 +54,7 @@ import { kMaxLength } from "node:buffer";
 const testPrefix =
     `par-${randomUUID().slice(0, 8)}`;
 
-let server:
-    Server | null = null;
+let harness: RouteTestHarness | undefined;
 
 let apiBaseUrl =
     "";
@@ -361,14 +353,15 @@ async function createPlatformFixture(
 }
 
 async function createMerchant(
-    suffix: string
+    suffix: string,
+    currency: string = "ETB"
 ) {
     return prisma.merchant.create({
         data: {
             name:
                 `${testPrefix}-${suffix}`,
             currency:
-                "ETB"
+                currency
         }
     });
 }
@@ -570,57 +563,14 @@ async function createInvoiceFinancialFixture(
     };
 }
 
-beforeAll(
-    async () => {
-        await cleanup();
-
-        const app =
-            express();
-
-        app.use(
-            express.json()
-        );
-
-        app.use(
-            "/platform",
-            platformAdminRouter
-        );
-
-        app.use(
-            "/auth",
-            authRouter
-        );
-
-        await new Promise<void>(
-            (resolve) => {
-                server =
-                    app.listen(
-                        0,
-                        "127.0.0.1",
-                        () => {
-                            const address =
-                                server!.address();
-
-                            if (
-                                !address ||
-                                typeof address ===
-                                "string"
-                            ) {
-                                throw new Error(
-                                    "Failed to start test server"
-                                );
-                            }
-
-                            apiBaseUrl =
-                                `http://127.0.0.1:${address.port}`;
-
-                            resolve();
-                        }
-                    );
-            }
-        );
-    }
-);
+beforeAll(async () => {
+    await cleanup();
+    harness = await startRouteTestHarness((app, runtime, report) => {
+        app.use("/platform", createPlatformAdminRouter(runtime, report));
+        app.use("/auth", createAuthRouter(runtime, report));
+    });
+    apiBaseUrl = harness.baseUrl;
+});
 
 beforeEach(
     async () => {
@@ -628,28 +578,17 @@ beforeEach(
     }
 );
 
-afterAll(
-    async () => {
+afterAll(async () => {
+    const failures: unknown[] = [];
+    try {
+        await harness?.close();
         await cleanup();
-
-        if (server) {
-            await new Promise<void>(
-                (resolve, reject) => {
-                    server!.close(
-                        (error) => {
-                            if (error) {
-                                reject(error);
-                                return;
-                            }
-
-                            resolve();
-                        }
-                    );
-                }
-            );
-        }
+    } catch (error) {
+        failures.push(error);
     }
-);
+    try { await prisma.$disconnect(); } catch (error) { failures.push(error); }
+    if (failures.length) throw new AggregateError(failures, "Platform route cleanup failed");
+}, 40000);
 
 describe(
     "platform administration routes",

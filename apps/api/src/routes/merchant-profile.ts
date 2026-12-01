@@ -1,4 +1,8 @@
 import { Router } from "express";
+import type { Request } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 import { prisma } from "@ethio-commerce/database";
 
 import {
@@ -7,17 +11,25 @@ import {
   requireRole
 } from "../middleware/auth.js";
 
+export function createMerchantProfileRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
 const MAX_PHONE_LENGTH = 50;
 const MAX_ADDRESS_LENGTH = 1000;
 
-router.use(requireAuth);
+router.use(createMaintenanceOrdinaryMiddleware(
+  runtime, "merchant-profile:requireAuth", requireAuth, reportUnresolved
+));
 
 router.get(
   "/:merchantId/profile",
-  requireMerchantAccess,
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/profile",
+    [requireMerchantAccess],
+    async (req, res) => {
     try {
       const merchantId =
         String(req.params.merchantId);
@@ -58,14 +70,15 @@ router.get(
           "Failed to get merchant profile"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 router.patch(
   "/:merchantId/profile",
-  requireMerchantAccess,
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /merchants/:merchantId/profile",
+    [requireMerchantAccess, requireRole("OWNER", "ADMIN")],
+    async (req, res) => {
     try {
       const merchantId =
         String(req.params.merchantId);
@@ -285,7 +298,8 @@ router.patch(
           "Failed to update merchant profile"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
-export default router;
+return router;
+}

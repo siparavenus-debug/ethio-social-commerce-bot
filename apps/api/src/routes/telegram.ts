@@ -1,4 +1,7 @@
 import { Router } from "express";
+import type { Request, Response } from "express";
+import type { ApiMaintenanceRequestExecution } from "../services/api-maintenance-request-execution.js";
+import { createMaintenanceWebhookResponseCompatibility } from "../services/api-maintenance-webhook-response-compatibility.js";
 
 import {
   MerchantAccountStatus,
@@ -156,9 +159,7 @@ function receiptProviderToEnum(
   }
 }
 
-router.post(
-  "/:webhookKey",
-  async (req, res) => {
+const webhookHandler = async (req: Request, res: Response): Promise<void> => {
     /*
      * ---------------------------------------------
      * TELEGRAM INTEGRATION
@@ -1274,7 +1275,25 @@ router.post(
           "Failed to process Telegram webhook"
       });
     }
-  }
-);
+};
+
+// Preserve the legacy router for isolated handler tests. Production must
+// mount the admission-aware factory below instead.
+router.post("/:webhookKey", webhookHandler);
+
+export function createMaintenanceMerchantTelegramRouter(
+  execution: ApiMaintenanceRequestExecution
+): Router {
+  const protectedRouter = Router();
+  protectedRouter.post(
+    "/:webhookKey",
+    createMaintenanceWebhookResponseCompatibility({
+      execution,
+      workIdPrefix: "merchant-telegram",
+      handler: webhookHandler
+    })
+  );
+  return protectedRouter;
+}
 
 export default router;

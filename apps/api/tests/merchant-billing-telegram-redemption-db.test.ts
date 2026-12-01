@@ -1526,4 +1526,248 @@ describe("B3.5 database-backed billing Telegram redemption", () => {
         audit.actorMerchantUserId === owner.id
     )).toBe(true);
   });
+
+  it.each([
+    "expired",
+    "consumed",
+    "revoked",
+    "suspended-after-issuance"
+  ] as const)(
+    "rejects %s token redemption without changing fixture state",
+    async (condition) => {
+      const fixtureId = randomUUID().replace(/-/g, "");
+
+      const merchant = await prisma.merchant.create({
+        data: {
+          name: `B3.5 eligibility ${condition} ${fixtureId}`,
+          currency: "ETB",
+          accountStatus: "ACTIVE"
+        }
+      });
+
+      createdMerchantIds.add(merchant.id);
+
+      const owner = await prisma.merchantUser.create({
+        data: {
+          merchantId: merchant.id,
+          email: `b35-eligibility-${fixtureId}@example.invalid`,
+          passwordHash: "test-only-inert-password-hash",
+          role: "OWNER",
+          tokenVersion: 0
+        }
+      });
+
+      const identity =
+        await prisma.telegramBotIdentityRegistry.create({
+          data: {
+            telegramBotId: `b35-eligibility-${fixtureId}`
+          }
+        });
+
+      createdBotIdentityIds.add(identity.id);
+
+      const bot = await prisma.platformBillingTelegramBot.create({
+        data: {
+          botIdentityId: identity.id,
+          botTokenEncrypted: "test-only-inert-bot-token",
+          webhookSecretEncrypted: "test-only-inert-webhook-secret",
+          webhookKey: `b35-eligibility-${fixtureId}`,
+          status: "ACTIVE"
+        }
+      });
+
+      createdBotIds.add(bot.id);
+
+      await prisma.telegramBotOwnershipReservation.create({
+        data: {
+          botIdentityId: identity.id,
+          platformBillingBotId: bot.id,
+          ownerType: "PLATFORM_BILLING",
+          status: "RESERVED",
+          merchantId: null,
+          merchantIntegrationId: null,
+          releasedAt: null
+        }
+      });
+
+      const tokenHash = createHash("sha256")
+        .update(`b35-eligibility-${fixtureId}`)
+        .digest("hex");
+
+      const token = await prisma.platformTelegramLinkToken.create({
+        data: {
+          merchantId: merchant.id,
+          createdByUserId: owner.id,
+          createdByTokenVersion: owner.tokenVersion,
+          tokenHash,
+          expiresAt: new Date(Date.now() + 600_000)
+        }
+      });
+
+      const telegramId = "123456789";
+
+      const redemptionInput = {
+        tokenHash,
+        platformBotId: bot.id,
+        chatId: telegramId,
+        telegramUserId: telegramId
+      };
+
+      if (condition === "expired") {
+        await prisma.platformTelegramLinkToken.update({
+          where: { id: token.id },
+          data: {
+            expiresAt: new Date(Date.now() - 60_000)
+          }
+        });
+      }
+
+      if (condition === "consumed") {
+        const initialResult =
+          await redeemBillingTelegramLink(redemptionInput);
+
+        expect(initialResult.ok).toBe(true);
+
+        if (!initialResult.ok) {
+          throw new Error(
+            "Expected initial fixture redemption to succeed."
+          );
+        }
+      }
+
+      if (condition === "revoked") {
+        await prisma.platformTelegramLinkToken.update({
+          where: { id: token.id },
+          data: {
+            revokedAt: new Date()
+          }
+        });
+      }
+
+      if (condition === "suspended-after-issuance") {
+        await prisma.merchant.update({
+          where: { id: merchant.id },
+          data: {
+            accountStatus: "SUSPENDED"
+          }
+        });
+      }
+
+      async function snapshotFixtureState() {
+        return {
+          merchant: await prisma.merchant.findUniqueOrThrow({
+            where: { id: merchant.id }
+          }),
+
+          tokens: await prisma.platformTelegramLinkToken.findMany({
+            where: { merchantId: merchant.id },
+            orderBy: { id: "asc" }
+          }),
+
+          destinations:
+            await prisma.merchantBillingTelegramDestination.findMany({
+              where: { merchantId: merchant.id },
+              orderBy: { id: "asc" }
+            }),
+
+          audits:
+            await prisma.platformBillingNotificationAudit.findMany({
+              where: { merchantId: merchant.id },
+              orderBy: { id: "asc" }
+            }),
+
+          notifications:
+            await prisma.platformBillingNotification.findMany({
+              where: { merchantId: merchant.id },
+              orderBy: { id: "asc" }
+            }),
+
+          deliveries:
+            await prisma.platformBillingNotificationDelivery.findMany({
+              where: { merchantId: merchant.id },
+              orderBy: { id: "asc" }
+            })
+        };
+      }
+
+      const before = await snapshotFixtureState();
+
+      expect(before.tokens).toHaveLength(1);
+
+      const beforeToken = before.tokens[0]!;
+
+      expect(beforeToken.id).toBe(token.id);
+      expect(beforeToken.createdByUserId).toBe(owner.id);
+      expect(beforeToken.createdByTokenVersion).toBe(
+        owner.tokenVersion
+      );
+
+      expect(before.merchant.accountStatus).toBe(
+        condition === "suspended-after-issuance"
+          ? "SUSPENDED"
+          : "ACTIVE"
+      );
+
+      if (condition === "expired") {
+        expect(beforeToken.expiresAt.getTime()).toBeLessThan(
+          Date.now()
+        );
+      } else {
+        expect(beforeToken.expiresAt.getTime()).toBeGreaterThan(
+          Date.now()
+        );
+      }
+
+      if (condition === "revoked") {
+        expect(beforeToken.revokedAt).not.toBeNull();
+      } else {
+        expect(beforeToken.revokedAt).toBeNull();
+      }
+
+      const successfulLinkAudits = before.audits.filter(
+        (audit) =>
+          audit.action === "BILLING_TELEGRAM_DESTINATION_LINKED"
+      );
+
+      if (condition === "consumed") {
+        expect(beforeToken.consumedAt).not.toBeNull();
+
+        expect(before.destinations).toHaveLength(1);
+
+        expect(before.destinations[0]).toMatchObject({
+          merchantId: merchant.id,
+          platformBotId: bot.id,
+          linkedByUserId: owner.id,
+          chatId: telegramId,
+          telegramUserId: telegramId,
+          status: "ACTIVE",
+          revokedAt: null
+        });
+
+        expect(successfulLinkAudits).toHaveLength(1);
+
+        expect(successfulLinkAudits[0]).toMatchObject({
+          actorType: "MERCHANT_OWNER",
+          actorMerchantUserId: owner.id,
+          entityId: before.destinations[0]!.id
+        });
+      } else {
+        expect(beforeToken.consumedAt).toBeNull();
+        expect(before.destinations).toHaveLength(0);
+        expect(successfulLinkAudits).toHaveLength(0);
+      }
+
+      const result =
+        await redeemBillingTelegramLink(redemptionInput);
+
+      expect(result).toEqual({
+        ok: false,
+        reason: "NOT_ELIGIBLE"
+      });
+
+      const after = await snapshotFixtureState();
+
+      expect(after).toEqual(before);
+    }
+  );
 });

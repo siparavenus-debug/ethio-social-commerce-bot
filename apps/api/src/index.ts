@@ -1,28 +1,60 @@
+import {
+  prisma as shutdownPrisma
+} from "@ethio-commerce/database";
+
+import {
+  createApiMaintenanceShutdownOrchestrator
+} from "./services/api-maintenance-shutdown-orchestrator.js";
+
+import {
+  registerApiMaintenanceShutdownSignals
+} from "./services/api-maintenance-shutdown-signals.js";
+
 import express from "express";
-import rateLimit from "express-rate-limit";
+import { createMaintenanceJsonParser } from "./services/api-maintenance-json-parser.js";
+import { createMaintenanceOrdinaryRouteChain } from "./services/api-maintenance-ordinary-route-chain.js";
+import { createMaintenanceRateLimiter } from "./services/api-maintenance-rate-limiter.js";
 
 import { env } from "./config/env.js";
+import { createMaintenanceAdmissionPool } from "./services/api-maintenance-admission.js";
+import { ApiMaintenanceCoordinator } from "./services/api-maintenance-coordinator.js";
+import { createMaintenanceRuntime } from "./services/api-maintenance-runtime.js";
+import {
+  isSafeMaintenanceBypass
+} from "./middleware/api-maintenance-admission.js";
 
-import authRouter from "./routes/auth.js";
-import platformAuthRouter from "./routes/platform-auth.js";
-import platformAdminRouter from "./routes/platform-admin.js";
-import platformUsersRouter from "./routes/platform-users.js";
-import merchantsRouter from "./routes/merchants.js";
-import merchantProfileRouter from "./routes/merchant-profile.js";
-import productsRouter from "./routes/products.js";
-import customersRouter from "./routes/customers.js";
-import ordersRouter from "./routes/orders.js";
-import conversationsRouter from "./routes/conversations.js";
-import telegramRouter from "./routes/telegram.js";
-import merchantTelegramIntegrationRouter from "./routes/merchant-telegram-integration.js";
-import paymentMethodsRouter from "./routes/payment-methods.js";
-import paymentsRouter from "./routes/payments.js";
-import merchantSettlementsRouter from "./routes/merchant-settlements.js";
-import merchantUsersRouter from "./routes/merchant-users.js";
-import merchantBillingTelegramRouter from "./routes/merchant-billing-telegram.js";
-import platformBillingTelegramRouter from "./routes/platform-billing-telegram.js";
+import { createAuthRouter } from "./routes/auth.js";
+import { createPlatformAuthRouter } from "./routes/platform-auth.js";
+import { createPlatformAdminRouter } from "./routes/platform-admin.js";
+import { createPlatformUsersRouter } from "./routes/platform-users.js";
+import { createMerchantsRouter } from "./routes/merchants.js";
+import { createMerchantProfileRouter } from "./routes/merchant-profile.js";
+import { createProductsRouter } from "./routes/products.js";
+import { createCustomersRouter } from "./routes/customers.js";
+import { createOrdersRouter } from "./routes/orders.js";
+import { createConversationsRouter } from "./routes/conversations.js";
+import { createMaintenanceMerchantTelegramRouter } from "./routes/telegram.js";
+import { createMerchantTelegramIntegrationRouter } from "./routes/merchant-telegram-integration.js";
+import { createPaymentMethodsRouter } from "./routes/payment-methods.js";
+import { createPaymentsRouter } from "./routes/payments.js";
+import { createMerchantSettlementsRouter } from "./routes/merchant-settlements.js";
+import { createMerchantUsersRouter } from "./routes/merchant-users.js";
+import { createMerchantBillingTelegramRouter } from "./routes/merchant-billing-telegram.js";
+import { createMaintenancePlatformBillingTelegramRouter } from "./routes/platform-billing-telegram.js";
 
 async function start() {
+  // Restricted M2 maintenance runtime: never fall back to application credentials.
+  const maintenancePool = createMaintenanceAdmissionPool(
+    env.apiMaintenanceDatabaseUrl
+  );
+  const maintenanceRuntime = createMaintenanceRuntime({
+    pool: maintenancePool,
+    coordinator: new ApiMaintenanceCoordinator(),
+    allowedOrigins: env.corsAllowedOrigins,
+    reportUnresolvedAdmission: ({ admissionId, reason }) => {
+      console.error("Maintenance admission unresolved", { admissionId, reason });
+    }
+  });
   const app = express();
 
   /*
@@ -71,7 +103,13 @@ async function start() {
       "Content-Type, Authorization"
     );
 
-    if (req.method === "OPTIONS") {
+    if (
+      req.method === "OPTIONS" &&
+      isSafeMaintenanceBypass(
+        req,
+        env.corsAllowedOrigins
+      )
+    ) {
       res.sendStatus(204);
       return;
     }
@@ -86,11 +124,10 @@ async function start() {
    * while allowing normal merchant-dashboard usage.
    */
   const generalApiLimiter =
-    rateLimit({
+    createMaintenanceRateLimiter({
+      execution: maintenanceRuntime.middlewareExecution,
       windowMs: 15 * 60 * 1000,
       limit: 300,
-      standardHeaders: "draft-8",
-      legacyHeaders: false,
       message: {
         error:
           "Too many requests. Please try again later."
@@ -104,11 +141,10 @@ async function start() {
    * authentication attempts are a common abuse target.
    */
   const loginLimiter =
-    rateLimit({
+    createMaintenanceRateLimiter({
+      execution: maintenanceRuntime.middlewareExecution,
       windowMs: 15 * 60 * 1000,
       limit: 10,
-      standardHeaders: "draft-8",
-      legacyHeaders: false,
       message: {
         error:
           "Too many login attempts. Please try again later."
@@ -122,11 +158,10 @@ async function start() {
    * from authenticated merchant API traffic.
    */
   const telegramWebhookLimiter =
-    rateLimit({
+    createMaintenanceRateLimiter({
+      execution: maintenanceRuntime.middlewareExecution,
       windowMs: 60 * 1000,
       limit: 60,
-      standardHeaders: "draft-8",
-      legacyHeaders: false,
       message: {
         error:
           "Too many webhook requests."
@@ -134,11 +169,10 @@ async function start() {
     });
 
   const platformBillingTelegramWebhookLimiter =
-    rateLimit({
+    createMaintenanceRateLimiter({
+      execution: maintenanceRuntime.middlewareExecution,
       windowMs: 60 * 1000,
       limit: 60,
-      standardHeaders: "draft-8",
-      legacyHeaders: false,
       message: {
         error: "Too many platform Telegram webhook requests"
       }
@@ -152,7 +186,12 @@ async function start() {
    */
   app.get(
     "/health",
-    (_req, res) => {
+    (_req, res, next) => {
+      if (_req.method !== "GET" || _req.path !== "/health") {
+        next();
+        return;
+      }
+
       if (
         env.nodeEnv === "test" &&
         process.env.TEST_API_INSTANCE_TOKEN
@@ -170,11 +209,18 @@ async function start() {
     }
   );
 
+  // Durable admission precedes /health/db, webhook parsers and all other routes.
+  app.use(maintenanceRuntime.admissionMiddleware);
+
   /*
    * Database health check.
    */
   app.get(
     "/health/db",
+    ...createMaintenanceOrdinaryRouteChain(
+      maintenanceRuntime,
+      "GET /health/db",
+      [],
     async (_req, res) => {
       try {
         const { prisma } =
@@ -202,6 +248,11 @@ async function start() {
         });
       }
     }
+      ,
+      () => {
+        console.error("Maintenance database health unresolved");
+      }
+    )
   );
 
   /*
@@ -217,11 +268,12 @@ async function start() {
    */
   app.use(
     "/webhooks/telegram",
-    express.json({
+    createMaintenanceJsonParser({
+      execution: maintenanceRuntime.middlewareExecution,
       limit: "100kb"
     }),
     telegramWebhookLimiter,
-    telegramRouter
+    createMaintenanceMerchantTelegramRouter(maintenanceRuntime.requestExecution)
   );
 
   /*
@@ -232,11 +284,12 @@ async function start() {
  */
 app.use(
   "/webhooks/platform-billing-telegram",
-  express.json({
+  createMaintenanceJsonParser({
+    execution: maintenanceRuntime.middlewareExecution,
     limit: "100kb"
   }),
   platformBillingTelegramWebhookLimiter,
-  platformBillingTelegramRouter
+  createMaintenancePlatformBillingTelegramRouter(maintenanceRuntime.requestExecution)
 );
 
   /*
@@ -246,7 +299,8 @@ app.use(
    * request bodies.
    */
   app.use(
-    express.json({
+    createMaintenanceJsonParser({
+      execution: maintenanceRuntime.middlewareExecution,
       limit: "100kb"
     })
   );
@@ -273,7 +327,7 @@ app.use(
 
   app.use(
     "/auth",
-    authRouter
+    createAuthRouter(maintenanceRuntime, (error, request) => { console.error("Maintenance ordinary route unresolved", { path: request.path, error: error instanceof Error ? error.message : "unknown" }); })
   );
 
   /*
@@ -285,17 +339,27 @@ app.use(
  */
   app.use(
     "/platform/auth",
-    platformAuthRouter
+    createPlatformAuthRouter(maintenanceRuntime, (error, request) => { console.error("Maintenance platform auth unresolved", { path: request.path, error: error instanceof Error ? error.message : "unknown" }); })
   );
 
   app.use(
     "/platform",
-    platformAdminRouter
+    createPlatformAdminRouter(maintenanceRuntime, (error, request) => {
+      console.error("Maintenance platform admin unresolved", {
+        path: request.path,
+        error: error instanceof Error ? error.message : "unknown"
+      });
+    })
   );
 
   app.use(
     "/platform/users",
-    platformUsersRouter
+    createPlatformUsersRouter(maintenanceRuntime, (error, request) => {
+      console.error("Maintenance platform users unresolved", {
+        path: request.path,
+        error: error instanceof Error ? error.message : "unknown"
+      });
+    })
   );
 
   /*
@@ -305,71 +369,66 @@ app.use(
    * merchant routers themselves.
    */
   app.use(
-    "/merchants",
-    merchantsRouter
-  );
+  "/merchants",
+  createMerchantsRouter(maintenanceRuntime, (error, request) => {
+    console.error("Maintenance merchants unresolved", {
+      path: request.path,
+      error: error instanceof Error ? error.message : "unknown"
+    });
+  })
+);
 
   app.use(
     "/merchants",
-    merchantProfileRouter
+    createMerchantProfileRouter(maintenanceRuntime, (error, request) => {
+      console.error("Maintenance merchant profile unresolved", {
+        path: request.path,
+        error: error instanceof Error ? error.message : "unknown"
+      });
+    })
   );
 
+  app.use("/merchants", createProductsRouter(maintenanceRuntime, (error, request) => { console.error("Maintenance products unresolved", { path: request.path, error: error instanceof Error ? error.message : "unknown" }); }));
+
+  app.use("/merchants", createMerchantUsersRouter(maintenanceRuntime, (error, request) => { console.error("Maintenance merchant users unresolved", { path: request.path, error: error instanceof Error ? error.message : "unknown" }); }));
+
+  app.use("/merchants", createCustomersRouter(maintenanceRuntime, (error, request) => { console.error("Maintenance customers unresolved", { path: request.path, error: error instanceof Error ? error.message : "unknown" }); }));
+
+  app.use("/merchants", createOrdersRouter(maintenanceRuntime, (error, request) => { console.error("Maintenance orders unresolved", { path: request.path, error: error instanceof Error ? error.message : "unknown" }); }));
+
+  app.use("/merchants", createConversationsRouter(maintenanceRuntime, (error, request) => { console.error("Maintenance conversations unresolved", { path: request.path, error: error instanceof Error ? error.message : "unknown" }); }));
+
+  app.use("/merchants", createPaymentMethodsRouter(maintenanceRuntime, (error, request) => { console.error("Maintenance payment methods unresolved", { path: request.path, error: error instanceof Error ? error.message : "unknown" }); }));
+
+  app.use("/merchants", createMerchantTelegramIntegrationRouter(maintenanceRuntime, (error, request) => { console.error("Maintenance merchant Telegram integration unresolved", { path: request.path, error: error instanceof Error ? error.message : "unknown" }); }));
+
+  app.use("/merchants", createPaymentsRouter(maintenanceRuntime, (error, request) => { console.error("Maintenance payments unresolved", { path: request.path, error: error instanceof Error ? error.message : "unknown" }); }));
+
+  app.use("/merchants", createMerchantSettlementsRouter(maintenanceRuntime, (error, request) => { console.error("Maintenance merchant settlements unresolved", { path: request.path, error: error instanceof Error ? error.message : "unknown" }); }));
+
+  app.use("/merchants", createMerchantBillingTelegramRouter(maintenanceRuntime, (error, request) => { console.error("Maintenance merchant billing Telegram unresolved", { path: request.path, error: error instanceof Error ? error.message : "unknown" }); }));
+
+  // Explicit terminal ownership for unmatched admitted requests.
   app.use(
-    "/merchants",
-    productsRouter
+    ...createMaintenanceOrdinaryRouteChain(
+      maintenanceRuntime,
+      "HTTP unmatched route",
+      [],
+      async (_req, res) => {
+        res.status(404).json({
+          error: "Not found"
+        });
+      },
+      () => {
+        console.error("Maintenance unmatched request unresolved");
+      }
+    )
   );
-
-  app.use(
-    "/merchants",
-    merchantUsersRouter
-  );
-
-  app.use(
-    "/merchants",
-    customersRouter
-  );
-
-  app.use(
-    "/merchants",
-    ordersRouter
-  );
-
-  app.use(
-    "/merchants",
-    conversationsRouter
-  );
-
-  app.use(
-    "/merchants",
-    paymentMethodsRouter
-  );
-
-  app.use(
-    "/merchants",
-    merchantTelegramIntegrationRouter
-  );
-
-  app.use(
-    "/merchants",
-    paymentsRouter
-
-  );
-
-  app.use(
-    "/merchants",
-    merchantSettlementsRouter
-  );
-
-  app.use(
-    "/merchants",
-    merchantBillingTelegramRouter
-  );
-
   console.log(
     `API running on http://localhost:${env.apiPort}`
   );
 
-  app.listen(
+  const server = app.listen(
     env.apiPort,
     () => {
       console.log(
@@ -377,6 +436,60 @@ app.use(
       );
     }
   );
+
+  const shutdownOrchestrator =
+    createApiMaintenanceShutdownOrchestrator({
+      control: maintenanceRuntime.shutdownControl,
+      server,
+
+      getActivity:
+        maintenanceRuntime.getShutdownActivitySnapshot,
+
+      closeProcessing:
+        maintenanceRuntime.closeShutdownProcessing,
+
+      disconnectPrisma: () =>
+        shutdownPrisma.$disconnect(),
+
+      closeMaintenancePool: () =>
+        maintenancePool.end(),
+
+      reportOutcome: (outcome) => {
+        const message = JSON.stringify({
+          event: "api_maintenance_shutdown",
+          ...outcome
+        });
+
+        if (outcome.exitCode === 0) {
+          console.log(message);
+        } else {
+          console.error(message);
+        }
+      },
+
+      exit: (code) => {
+        process.exit(code);
+      }
+    });
+
+  registerApiMaintenanceShutdownSignals({
+    control: maintenanceRuntime.shutdownControl,
+
+    onShutdown: () =>
+      shutdownOrchestrator.run(),
+
+    onFailure: () => {
+      try {
+        console.error(JSON.stringify({
+          event: "api_maintenance_shutdown",
+          reason: "COORDINATION_FAILURE",
+          exitCode: 1
+        }));
+      } finally {
+        process.exit(1);
+      }
+    }
+  });
 }
 
 start().catch(

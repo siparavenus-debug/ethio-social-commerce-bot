@@ -3,11 +3,18 @@ import {
   prisma
 } from "@ethio-commerce/database";
 import { Router } from "express";
+import type { Request } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 
 import {
   requirePlatformRole
 } from "../middleware/platform-auth.js";
 
+export function createPlatformBillingNotificationDeliveriesRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
 const DELIVERY_STATUSES =
@@ -85,8 +92,10 @@ function parseCursor(
 }
 router.get(
   "/billing/telegram/deliveries",
-  requirePlatformRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /platform/billing/telegram/deliveries",
+    [requirePlatformRole("OWNER", "ADMIN")],
+    async (req, res) => {
     const rawStatus = req.query.status;
     const rawMerchantId = req.query.merchantId;
     const rawLimit = req.query.limit;
@@ -290,7 +299,10 @@ router.get(
         error: "Failed to load billing Telegram deliveries"
       });
     }
-  }
+  },
+    reportUnresolved
+  )
 );
 
-export default router;
+return router;
+}

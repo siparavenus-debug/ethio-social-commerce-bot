@@ -1,4 +1,8 @@
 import { Router } from "express";
+import type { Request } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 
 import {
   prisma,
@@ -14,9 +18,15 @@ import {
   requireRole
 } from "../middleware/auth.js";
 
+export function createPaymentsRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
-router.use(requireAuth);
+router.use(createMaintenanceOrdinaryMiddleware(
+  runtime, "payments:requireAuth", requireAuth, reportUnresolved
+));
 
 /*
  * List payments for a merchant
@@ -25,9 +35,11 @@ router.use(requireAuth);
  */
 router.get(
   "/:merchantId/payments",
-  requireMerchantAccess,
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/payments", [
+    requireMerchantAccess,
+    requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
 
@@ -67,7 +79,7 @@ router.get(
         error: "Failed to list payments"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -81,9 +93,11 @@ router.get(
  */
 router.post(
   "/:merchantId/payments",
-  requireMerchantAccess,
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /merchants/:merchantId/payments", [
+    requireMerchantAccess,
+    requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
 
@@ -386,7 +400,8 @@ router.post(
           "Failed to create payment"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
-export default router;
+return router;
+}

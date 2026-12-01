@@ -244,7 +244,19 @@ const r2SettlementConfigured = Boolean(
   r2SettlementBucketName
 );
 
+// Restricted M2 maintenance connection; no fallback to DATABASE_URL.
+const apiMaintenanceDatabaseUrl =
+  process.env.API_MAINTENANCE_DATABASE_URL?.trim();
+
+if (!apiMaintenanceDatabaseUrl) {
+  throw new Error("API_MAINTENANCE_DATABASE_URL is required for durable admission.");
+}
+if (apiMaintenanceDatabaseUrl === process.env.DATABASE_URL?.trim()) {
+  throw new Error("API_MAINTENANCE_DATABASE_URL must not reuse DATABASE_URL.");
+}
+
 export const env = {
+  apiMaintenanceDatabaseUrl,
   nodeEnv:
     process.env.NODE_ENV ??
     "development",

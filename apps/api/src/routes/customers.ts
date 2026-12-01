@@ -1,4 +1,8 @@
 import { Router } from "express";
+import type { Request } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 import { prisma } from "@ethio-commerce/database";
 
 import {
@@ -11,11 +15,18 @@ import {
 requireMerchantEntitlement
 } from "../middleware/subscription-entitlement.js";
 
+export function createCustomersRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
-router.use(requireAuth);
+router.use(createMaintenanceOrdinaryMiddleware(
+  runtime, "customers:requireAuth", requireAuth, reportUnresolved
+));
 
-router.get("/:merchantId/customers", requireMerchantAccess, async (req, res) => {
+router.get("/:merchantId/customers", ...createMaintenanceOrdinaryRouteChain(
+  runtime, "GET /merchants/:merchantId/customers", [requireMerchantAccess], async (req, res) => {
   try {
     const merchantId = String(req.params.merchantId);
 
@@ -36,9 +47,10 @@ router.get("/:merchantId/customers", requireMerchantAccess, async (req, res) => 
       error: "Failed to list customers"
     });
   }
-});
+}, reportUnresolved));
 
-router.get("/:merchantId/customers/:customerId", requireMerchantAccess, async (req, res) => {
+router.get("/:merchantId/customers/:customerId", ...createMaintenanceOrdinaryRouteChain(
+  runtime, "GET /merchants/:merchantId/customers/:customerId", [requireMerchantAccess], async (req, res) => {
   try {
     const merchantId = String(req.params.merchantId);
     const customerId = String(req.params.customerId);
@@ -65,16 +77,19 @@ router.get("/:merchantId/customers/:customerId", requireMerchantAccess, async (r
       error: "Failed to get customer"
     });
   }
-});
+}, reportUnresolved));
 
 router.post(
   "/:merchantId/customers",
-  requireMerchantAccess,
-  requireMerchantEntitlement(
-    "MUTATE_CUSTOMER"
-  ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime,
+    "POST /merchants/:merchantId/customers",
+    [
+      requireMerchantAccess,
+      requireMerchantEntitlement("MUTATE_CUSTOMER"),
+      requireRole("OWNER", "ADMIN")
+    ],
+    async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const {
@@ -140,16 +155,19 @@ router.post(
         error: "Failed to create customer"
       });
     }
-  });
+  }, reportUnresolved));
 
 router.patch(
   "/:merchantId/customers/:customerId",
-  requireMerchantAccess,
-  requireMerchantEntitlement(
-    "MUTATE_CUSTOMER"
-  ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime,
+    "PATCH /merchants/:merchantId/customers/:customerId",
+    [
+      requireMerchantAccess,
+      requireMerchantEntitlement("MUTATE_CUSTOMER"),
+      requireRole("OWNER", "ADMIN")
+    ],
+    async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const customerId = String(req.params.customerId);
@@ -227,16 +245,19 @@ router.patch(
         error: "Failed to update customer"
       });
     }
-  });
+  }, reportUnresolved));
 
 router.delete(
   "/:merchantId/customers/:customerId",
-  requireMerchantAccess,
-  requireMerchantEntitlement(
-    "MUTATE_CUSTOMER"
-  ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime,
+    "DELETE /merchants/:merchantId/customers/:customerId",
+    [
+      requireMerchantAccess,
+      requireMerchantEntitlement("MUTATE_CUSTOMER"),
+      requireRole("OWNER", "ADMIN")
+    ],
+    async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const customerId = String(req.params.customerId);
@@ -269,6 +290,7 @@ router.delete(
         error: "Failed to delete customer"
       });
     }
-  });
+  }, reportUnresolved));
 
-export default router;
+return router;
+}

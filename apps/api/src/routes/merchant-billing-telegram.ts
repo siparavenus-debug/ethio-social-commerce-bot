@@ -1,5 +1,9 @@
-
+﻿
 import { Router } from "express";
+import type { Request } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 
 import {
   BillingDestinationStatus,
@@ -29,21 +33,33 @@ function maskBillingTelegramAccount(
   telegramUserId: string
 ): string {
   if (!/^\d{6,}$/.test(telegramUserId)) {
-    return "••••";
+    return "â€¢â€¢â€¢â€¢";
   }
 
-  return `••••${telegramUserId.slice(-4)}`;
+  return `â€¢â€¢â€¢â€¢${telegramUserId.slice(-4)}`;
 }
 
+export function createMerchantBillingTelegramRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
-router.use(requireAuth);
+router.use(createMaintenanceOrdinaryMiddleware(
+  runtime, "merchant-billing-telegram:requireAuth", requireAuth, reportUnresolved
+));
 
 router.get(
+
   "/:merchantId/billing-telegram",
-  requireMerchantAccess,
-  requireRole("OWNER"),
-  async (req, res) => {
+
+  ...createMaintenanceOrdinaryRouteChain(
+
+    runtime, "GET /merchants/:merchantId/billing-telegram",
+
+    [requireMerchantAccess, requireRole("OWNER")],
+
+    async (req, res) => {
     const merchantId = req.auth!.merchantId;
 
     res.setHeader("Cache-Control", "no-store");
@@ -95,14 +111,25 @@ router.get(
         error: "Failed to load billing Telegram settings"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 
 router.post(
-    "/:merchantId/billing-telegram/link-token",
-    requireMerchantAccess,
-    requireRole("OWNER"),
+
+
+  "/:merchantId/billing-telegram/link-token",
+
+
+  ...createMaintenanceOrdinaryRouteChain(
+
+
+    runtime, "POST /merchants/:merchantId/billing-telegram/link-token",
+
+
+    [requireMerchantAccess, requireRole("OWNER")],
+
+
     async (req, res) => {
       // Never allow token responses to be cached.
       res.setHeader("Cache-Control", "no-store");
@@ -141,15 +168,26 @@ router.post(
             "Billing Telegram link token could not be issued"
         });
       }
-    }
+    }, reportUnresolved)
   );
 
 
   router.post(
+
+
     "/:merchantId/billing-telegram/unlink",
-    requireMerchantAccess,
-    requireRole("OWNER"),
-    async (req, res) => {
+
+
+    ...createMaintenanceOrdinaryRouteChain(
+
+
+      runtime, "POST /merchants/:merchantId/billing-telegram/unlink",
+
+
+      [requireMerchantAccess, requireRole("OWNER")],
+
+
+      async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
 
       try {
@@ -183,15 +221,26 @@ router.post(
           error: "Failed to unlink billing Telegram"
         });
       }
-    }
+    }, reportUnresolved)
   );
 
 
   router.patch(
+
+
     "/:merchantId/billing-telegram/preferences",
-    requireMerchantAccess,
-    requireRole("OWNER"),
-    async (req, res) => {
+
+
+    ...createMaintenanceOrdinaryRouteChain(
+
+
+      runtime, "PATCH /merchants/:merchantId/billing-telegram/preferences",
+
+
+      [requireMerchantAccess, requireRole("OWNER")],
+
+
+      async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
 
       const body = req.body;
@@ -241,7 +290,8 @@ router.post(
           error: "Failed to update billing Telegram preferences"
         });
       }
-    }
+    }, reportUnresolved)
   );
 
-export default router;
+return router;
+}

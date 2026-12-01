@@ -1,0 +1,33 @@
+-- Gate 15.6 Part B - B8.4-B / M1
+-- pgcrypto dependency contract
+--
+-- LOCAL SOURCE PREPARATION ONLY.
+-- DO NOT EXECUTE AGAINST PRODUCTION.
+--
+-- Confirmed locally:
+-- PostgreSQL 18.6
+-- pgcrypto version 1.4 available but not installed
+-- gen_random_uuid() available in pg_catalog
+--
+-- Required cryptographic functions:
+-- gen_random_bytes(integer)
+-- digest(bytea, text)
+--
+-- Intended admission capability:
+-- 32 cryptographically random bytes
+-- hexadecimal encoding for transport
+-- SHA-256 hash stored in ApiMaintenanceAdmission
+--
+-- Proposed extension schema:
+-- api_maintenance
+--
+-- Installation and ownership prerequisites must be
+-- verified in an isolated database before execution.
+--
+-- No CREATE EXTENSION is authorized for production.
+--
+-- The eventual SECURITY DEFINER function must use
+-- explicitly schema-qualified cryptographic calls.
+--
+-- No plaintext capability may be written to logs,
+-- audit records, or ordinary status responses.

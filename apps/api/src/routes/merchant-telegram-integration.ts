@@ -3,6 +3,10 @@ import {
   } from "node:crypto";
 
   import { Router } from "express";
+  import type { Request } from "express";
+  import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+  import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+  import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 
   import {
     MerchantTelegramIntegrationStatus,
@@ -37,9 +41,15 @@ import {
 
   import { BotOwnershipConflictError, reserveMerchantBot, releaseMerchantBot } from "../services/merchant-telegram-bot-ownership.js";
 
+  export function createMerchantTelegramIntegrationRouter(
+    runtime: ApiMaintenanceRuntime,
+    reportUnresolved: (error: unknown, request: Request) => void
+  ) {
   const router = Router();
 
-  router.use(requireAuth);
+  router.use(createMaintenanceOrdinaryMiddleware(
+    runtime, "merchant-telegram-integration:requireAuth", requireAuth, reportUnresolved
+  ));
 
   function createWebhookKey(): string {
     return randomBytes(32)
@@ -79,8 +89,10 @@ import {
 
   router.get(
     "/:merchantId/telegram-integration",
-    requireMerchantAccess,
-    async (req, res) => {
+    ...createMaintenanceOrdinaryRouteChain(
+      runtime, "GET /merchants/:merchantId/telegram-integration",
+      [requireMerchantAccess],
+      async (req, res) => {
       const merchantId =
         String(req.params.merchantId);
 
@@ -113,17 +125,17 @@ import {
           integration
         )
       );
-    }
+    }, reportUnresolved)
   );
 
   router.post(
     "/:merchantId/telegram-integration",
-    requireMerchantAccess,
-    requireMerchantEntitlement(
-      "MUTATE_COMMERCE_CONFIG"
-    ),
-    requireRole("OWNER", "ADMIN"),
-    async (req, res) => {
+    ...createMaintenanceOrdinaryRouteChain(
+      runtime, "POST /merchants/:merchantId/telegram-integration",
+      [requireMerchantAccess, requireMerchantEntitlement(
+        "MUTATE_COMMERCE_CONFIG"
+      ), requireRole("OWNER", "ADMIN")],
+      async (req, res) => {
       try {
         const merchantId =
           String(req.params.merchantId);
@@ -376,17 +388,17 @@ import {
             "Failed to create Telegram integration"
         });
       }
-    }
+    }, reportUnresolved)
   );
 
   router.patch(
     "/:merchantId/telegram-integration",
-    requireMerchantAccess,
-    requireMerchantEntitlement(
-      "MUTATE_COMMERCE_CONFIG"
-    ),
-    requireRole("OWNER", "ADMIN"),
-    async (req, res) => {
+    ...createMaintenanceOrdinaryRouteChain(
+      runtime, "PATCH /merchants/:merchantId/telegram-integration",
+      [requireMerchantAccess, requireMerchantEntitlement(
+        "MUTATE_COMMERCE_CONFIG"
+      ), requireRole("OWNER", "ADMIN")],
+      async (req, res) => {
       try {
         const merchantId =
           String(req.params.merchantId);
@@ -797,7 +809,8 @@ import {
             "Failed to update Telegram integration"
         });
       }
-    }
+    }, reportUnresolved)
   );
 
-  export default router;
+  return router;
+  }

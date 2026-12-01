@@ -1,7 +1,12 @@
 import {
   Router,
-  type RequestHandler
+  type RequestHandler,
+  type Request
 } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
+
 
 import {
   prisma,
@@ -38,6 +43,10 @@ import {
 
 import { env } from "../config/env";
 
+export function createMerchantsRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
 const upload = multer({
@@ -119,16 +128,15 @@ if (
   );
 }
 
-router.use(requireAuth);
+router.use(createMaintenanceOrdinaryMiddleware(
+  runtime, "merchants:requireAuth", requireAuth, reportUnresolved
+));
 
 router.post(
   "/:merchantId/products/categories/:categoryId/image/upload",
-  requireMerchantAccess,
-  requireMerchantEntitlement(
-    "MUTATE_CATALOG"
-  ),
-  requireRole("OWNER", "ADMIN"),
-  handleImageUpload,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /merchants/:merchantId/products/categories/:categoryId/image/upload",
+    [requireMerchantAccess, requireMerchantEntitlement("MUTATE_CATALOG"), requireRole("OWNER", "ADMIN"), handleImageUpload],
   async (req, res) => {
     try {
       const merchantId =
@@ -208,13 +216,14 @@ router.post(
           "Failed to upload category image"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 router.post(
   "/:merchantId/products/:productId/images/upload",
-  requireMerchantAccess,requireRole("OWNER", "ADMIN"),
-  handleImageUpload,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /merchants/:merchantId/products/:productId/images/upload",
+    [requireMerchantAccess, requireRole("OWNER", "ADMIN"), handleImageUpload],
   async (req, res) => {
     try {
       const merchantId =
@@ -302,7 +311,7 @@ router.post(
           "Failed to upload product image"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -317,7 +326,9 @@ router.post(
  */
 router.get(
   "/:merchantId/payment-review",
-  requireMerchantAccess,requireRole("OWNER", "ADMIN"),
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/payment-review",
+    [requireMerchantAccess, requireRole("OWNER", "ADMIN")],
   async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
@@ -384,7 +395,7 @@ router.get(
           "Failed to list payment reviews"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -396,7 +407,9 @@ router.get(
  */
 router.get(
   "/:merchantId/payment-review/:paymentId",
-  requireMerchantAccess,requireRole("OWNER", "ADMIN"),
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/payment-review/:paymentId",
+    [requireMerchantAccess, requireRole("OWNER", "ADMIN")],
   async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
@@ -444,7 +457,7 @@ router.get(
           "Failed to get payment review"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -471,7 +484,9 @@ router.get(
  */
 router.post(
   "/:merchantId/payment-review/:paymentId/verify",
-  requireMerchantAccess,requireRole("OWNER", "ADMIN"),
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /merchants/:merchantId/payment-review/:paymentId/verify",
+    [requireMerchantAccess, requireRole("OWNER", "ADMIN")],
   async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
@@ -878,7 +893,7 @@ router.post(
       ) {
         try {
           const message =
-            `Payment confirmed! ✅\n\n` +
+            `Payment confirmed! âœ…\n\n` +
             `Order: ${result.order.orderNumber}\n` +
             `Amount: ${result.payment.amount} ${result.payment.currency}\n\n` +
             `Your payment has been verified successfully.\n` +
@@ -1071,7 +1086,7 @@ router.post(
         error: message
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -1090,7 +1105,9 @@ router.post(
  */
 router.post(
   "/:merchantId/payment-review/:paymentId/reject",
-  requireMerchantAccess,requireRole("OWNER", "ADMIN"),
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /merchants/:merchantId/payment-review/:paymentId/reject",
+    [requireMerchantAccess, requireRole("OWNER", "ADMIN")],
   async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
@@ -1299,7 +1316,7 @@ router.post(
       ) {
         try {
           const message =
-            `Payment could not be verified. ❌\n\n` +
+            `Payment could not be verified. âŒ\n\n` +
             `Order: ${result.order.orderNumber}\n` +
             `Amount: ${result.payment.amount} ${result.payment.currency}\n\n` +
             `Reason: ${result.payment.reviewNote}\n\n` +
@@ -1463,7 +1480,8 @@ router.post(
         error: message
       });
     }
-  }
+  }, reportUnresolved)
 );
 
-export default router;
+return router;
+}

@@ -164,4 +164,23 @@ describe("billing Telegram redemption input", () => {
     }
   });
 
+
+  it.each([
+    "/pay",
+    "/verify",
+    "/reject"
+  ])(
+    "rejects unsupported financial command %s",
+    (command) => {
+      expect(
+        validateBillingTelegramRedemptionInput({
+          ...validInput,
+          text: command
+        })
+      ).toEqual({
+        ok: false,
+        reason: "INVALID_INPUT"
+      });
+    }
+  );
 });

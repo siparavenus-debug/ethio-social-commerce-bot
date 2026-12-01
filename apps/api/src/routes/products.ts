@@ -1,4 +1,8 @@
 import { Router } from "express";
+import type { Request } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 import { prisma } from "@ethio-commerce/database";
 
 import {
@@ -11,9 +15,15 @@ import {
 requireMerchantEntitlement
 } from "../middleware/subscription-entitlement.js";
 
+export function createProductsRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
-router.use(requireAuth);
+router.use(createMaintenanceOrdinaryMiddleware(
+  runtime, "products:requireAuth", requireAuth, reportUnresolved
+));
 
 const PRODUCT_NAME_MAX_LENGTH = 200;
 const PRODUCT_DESCRIPTION_MAX_LENGTH = 5000;
@@ -79,7 +89,10 @@ function isValidImageUrl(
  */
 router.get(
   "/:merchantId/products/categories",
-  requireMerchantAccess,async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/products/categories", [
+requireMerchantAccess
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
 
@@ -111,7 +124,7 @@ router.get(
         error: "Failed to list product categories"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /**
@@ -126,12 +139,14 @@ router.get(
  */
 router.post(
   "/:merchantId/products/categories",
-  requireMerchantAccess,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /merchants/:merchantId/products/categories", [
+requireMerchantAccess,
   requireMerchantEntitlement(
     "MUTATE_CATALOG"
   ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const { name } = req.body;
@@ -210,7 +225,7 @@ router.post(
         error: "Failed to create product category"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /**
@@ -232,12 +247,14 @@ router.post(
  */
 router.patch(
   "/:merchantId/products/categories/:categoryId/image",
-  requireMerchantAccess,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /merchants/:merchantId/products/categories/:categoryId/image", [
+requireMerchantAccess,
   requireMerchantEntitlement(
     "MUTATE_CATALOG"
   ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const categoryId = String(req.params.categoryId);
@@ -345,7 +362,7 @@ router.patch(
           "Failed to update product category image"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /**
@@ -359,12 +376,14 @@ router.patch(
  */
 router.delete(
   "/:merchantId/products/categories/:categoryId",
-  requireMerchantAccess,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "DELETE /merchants/:merchantId/products/categories/:categoryId", [
+requireMerchantAccess,
   requireMerchantEntitlement(
     "MUTATE_CATALOG"
   ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const categoryId = String(req.params.categoryId);
@@ -403,7 +422,7 @@ router.delete(
         error: "Failed to delete product category"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -419,8 +438,10 @@ router.delete(
  */
 router.get(
   "/:merchantId/products",
- requireMerchantAccess,
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/products", [
+requireMerchantAccess
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
 
@@ -458,7 +479,7 @@ router.get(
         error: "Failed to list products"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /**
@@ -468,7 +489,10 @@ router.get(
  */
 router.get(
   "/:merchantId/products/:productId",
-  requireMerchantAccess,async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/products/:productId", [
+requireMerchantAccess
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const productId = String(req.params.productId);
@@ -512,7 +536,7 @@ router.get(
         error: "Failed to get product"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /**
@@ -533,12 +557,14 @@ router.get(
  */
 router.post(
   "/:merchantId/products",
-  requireMerchantAccess,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /merchants/:merchantId/products", [
+requireMerchantAccess,
   requireMerchantEntitlement(
     "MUTATE_CATALOG"
   ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
 
@@ -717,7 +743,7 @@ router.post(
         error: "Failed to create product"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /**
@@ -727,12 +753,14 @@ router.post(
  */
 router.patch(
   "/:merchantId/products/:productId",
-  requireMerchantAccess,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /merchants/:merchantId/products/:productId", [
+requireMerchantAccess,
   requireMerchantEntitlement(
     "MUTATE_CATALOG"
   ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const productId = String(req.params.productId);
@@ -1063,7 +1091,7 @@ router.patch(
         error: "Failed to update product"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /**
@@ -1073,12 +1101,14 @@ router.patch(
  */
 router.delete(
   "/:merchantId/products/:productId",
-  requireMerchantAccess,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "DELETE /merchants/:merchantId/products/:productId", [
+requireMerchantAccess,
   requireMerchantEntitlement(
     "MUTATE_CATALOG"
   ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const productId = String(req.params.productId);
@@ -1117,7 +1147,7 @@ router.delete(
         error: "Failed to delete product"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -1138,12 +1168,14 @@ router.delete(
  */
 router.patch(
   "/:merchantId/products/:productId/stock",
-  requireMerchantAccess,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /merchants/:merchantId/products/:productId/stock", [
+requireMerchantAccess,
   requireMerchantEntitlement(
     "MUTATE_CATALOG"
   ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const productId = String(req.params.productId);
@@ -1229,7 +1261,7 @@ router.patch(
         error: "Failed to update product stock"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /**
@@ -1245,12 +1277,14 @@ router.patch(
  */
 router.post(
   "/:merchantId/products/:productId/restock",
-  requireMerchantAccess,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /merchants/:merchantId/products/:productId/restock", [
+requireMerchantAccess,
   requireMerchantEntitlement(
     "MUTATE_CATALOG"
   ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const productId = String(req.params.productId);
@@ -1381,7 +1415,7 @@ router.post(
           "Failed to restock product"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -1405,12 +1439,14 @@ router.post(
  */
 router.post(
   "/:merchantId/products/:productId/images",
-  requireMerchantAccess,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /merchants/:merchantId/products/:productId/images", [
+requireMerchantAccess,
   requireMerchantEntitlement(
     "MUTATE_CATALOG"
   ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const productId = String(req.params.productId);
@@ -1548,7 +1584,7 @@ router.post(
           "Failed to add product image"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /**
@@ -1558,7 +1594,10 @@ router.post(
  */
 router.get(
   "/:merchantId/products/:productId/images",
-  requireMerchantAccess,async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/products/:productId/images", [
+requireMerchantAccess
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const productId = String(req.params.productId);
@@ -1608,7 +1647,7 @@ router.get(
           "Failed to list product images"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /**
@@ -1618,12 +1657,14 @@ router.get(
  */
 router.patch(
   "/:merchantId/products/:productId/images/:imageId/primary",
-  requireMerchantAccess,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "PATCH /merchants/:merchantId/products/:productId/images/:imageId/primary", [
+requireMerchantAccess,
   requireMerchantEntitlement(
     "MUTATE_CATALOG"
   ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const productId = String(req.params.productId);
@@ -1697,7 +1738,7 @@ router.patch(
           "Failed to set primary product image"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /**
@@ -1707,12 +1748,14 @@ router.patch(
  */
 router.delete(
   "/:merchantId/products/:productId/images/:imageId",
-  requireMerchantAccess,
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "DELETE /merchants/:merchantId/products/:productId/images/:imageId", [
+requireMerchantAccess,
   requireMerchantEntitlement(
     "MUTATE_CATALOG"
   ),
-  requireRole("OWNER", "ADMIN"),
-  async (req, res) => {
+  requireRole("OWNER", "ADMIN")
+    ], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
       const productId = String(req.params.productId);
@@ -1773,7 +1816,8 @@ router.delete(
           "Failed to delete product image"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
-export default router;
+return router;
+}

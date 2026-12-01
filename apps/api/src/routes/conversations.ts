@@ -1,4 +1,8 @@
 import { Router } from "express";
+import type { Request } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 import { prisma } from "@ethio-commerce/database";
 
 import {
@@ -6,11 +10,18 @@ import {
   requireMerchantAccess
 } from "../middleware/auth.js";
 
+export function createConversationsRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
-router.use(requireAuth);
+router.use(createMaintenanceOrdinaryMiddleware(
+  runtime, "conversations:requireAuth", requireAuth, reportUnresolved
+));
 
-router.get("/:merchantId/conversations", requireMerchantAccess,async (req, res) => {
+router.get("/:merchantId/conversations", ...createMaintenanceOrdinaryRouteChain(
+  runtime, "GET /merchants/:merchantId/conversations", [requireMerchantAccess], async (req, res) => {
   try {
     const merchantId = String(req.params.merchantId);
 
@@ -40,9 +51,10 @@ router.get("/:merchantId/conversations", requireMerchantAccess,async (req, res) 
       error: "Failed to list conversations"
     });
   }
-});
+}, reportUnresolved));
 
-router.post("/:merchantId/conversations", requireMerchantAccess,async (req, res) => {
+router.post("/:merchantId/conversations", ...createMaintenanceOrdinaryRouteChain(
+  runtime, "POST /merchants/:merchantId/conversations", [requireMerchantAccess], async (req, res) => {
   try {
     const merchantId = String(req.params.merchantId);
     const {
@@ -131,11 +143,10 @@ router.post("/:merchantId/conversations", requireMerchantAccess,async (req, res)
           : "Failed to create conversation"
     });
   }
-});
+}, reportUnresolved));
 
-router.get(
-  "/:merchantId/conversations/:conversationId",
-  requireMerchantAccess,async (req, res) => {
+router.get("/:merchantId/conversations/:conversationId", ...createMaintenanceOrdinaryRouteChain(
+  runtime, "GET /merchants/:merchantId/conversations/:conversationId", [requireMerchantAccess], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
   const conversationId = String(req.params.conversationId);
@@ -171,11 +182,10 @@ router.get(
       });
     }
   }
-);
+, reportUnresolved));
 
-router.get(
-  "/:merchantId/conversations/:conversationId/messages",
-  requireMerchantAccess,async (req, res) => {
+router.get("/:merchantId/conversations/:conversationId/messages", ...createMaintenanceOrdinaryRouteChain(
+  runtime, "GET /merchants/:merchantId/conversations/:conversationId/messages", [requireMerchantAccess], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
   const conversationId = String(req.params.conversationId);
@@ -212,11 +222,10 @@ router.get(
       });
     }
   }
-);
+, reportUnresolved));
 
-router.post(
-  "/:merchantId/conversations/:conversationId/messages",
-  requireMerchantAccess,async (req, res) => {
+router.post("/:merchantId/conversations/:conversationId/messages", ...createMaintenanceOrdinaryRouteChain(
+  runtime, "POST /merchants/:merchantId/conversations/:conversationId/messages", [requireMerchantAccess], async (req, res) => {
     try {
       const merchantId = String(req.params.merchantId);
   const conversationId = String(req.params.conversationId);
@@ -296,6 +305,7 @@ router.post(
       });
     }
   }
-);
+, reportUnresolved));
 
-export default router;
+return router;
+}

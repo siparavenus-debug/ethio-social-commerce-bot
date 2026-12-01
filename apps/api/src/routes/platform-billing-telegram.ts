@@ -5,6 +5,9 @@ import {
 } from "node:crypto";
 
 import { Router } from "express";
+import type { Request, Response } from "express";
+import type { ApiMaintenanceRequestExecution } from "../services/api-maintenance-request-execution.js";
+import { createMaintenanceWebhookResponseCompatibility } from "../services/api-maintenance-webhook-response-compatibility.js";
 
 import { prisma } from "@ethio-commerce/database";
 
@@ -304,9 +307,7 @@ async function recordConfirmationOutcome(
 
   return rows.length === 1;
 }
-router.post(
-  "/:webhookKey",
-  async (req, res) => {
+const webhookHandler = async (req: Request, res: Response): Promise<void> => {
     const configuredSecret =
       env.platformBillingTelegramWebhookSecret;
 
@@ -557,7 +558,25 @@ router.post(
         error: "Webhook processing unavailable"
       });
     }
-  }
-);
+};
+
+// Preserve the legacy router for isolated handler tests. Production must
+// mount the admission-aware factory below instead.
+router.post("/:webhookKey", webhookHandler);
+
+export function createMaintenancePlatformBillingTelegramRouter(
+  execution: ApiMaintenanceRequestExecution
+): Router {
+  const protectedRouter = Router();
+  protectedRouter.post(
+    "/:webhookKey",
+    createMaintenanceWebhookResponseCompatibility({
+      execution,
+      workIdPrefix: "platform-billing-telegram",
+      handler: webhookHandler
+    })
+  );
+  return protectedRouter;
+}
 
 export default router;

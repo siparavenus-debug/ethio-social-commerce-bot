@@ -1,8 +1,5 @@
 
-import type { Server } from "node:http";
-import { AddressInfo } from "node:net";
-
-import express from "express";
+import { startRouteTestHarness, type RouteTestHarness } from "./helpers/maintenance-route-test-harness.js";
 
 import {
   afterAll,
@@ -95,8 +92,7 @@ const databaseMocks = vi.hoisted(() => ({
     }
   );
 
-import merchantBillingTelegramRouter from
-  "../src/routes/merchant-billing-telegram.js";
+import { createMerchantBillingTelegramRouter } from "../src/routes/merchant-billing-telegram.js";
 
 import {
   createAuthToken
@@ -135,41 +131,19 @@ function tokenFor(user: ReturnType<typeof makeUser>) {
 }
 
 describe("B3.1 billing Telegram OWNER authorization", () => {
-  let server: Server;
+  let harness: RouteTestHarness | undefined;
   let baseUrl: string;
 
   beforeAll(async () => {
-    const app = express();
-
-    app.use(express.json());
-
-    app.use(
-      "/merchants",
-      merchantBillingTelegramRouter
-    );
-
-    server = await new Promise<Server>((resolve) => {
-      const listeningServer = app.listen(
-        0,
-        "127.0.0.1",
-        () => resolve(listeningServer)
-      );
+    harness = await startRouteTestHarness((app, runtime, report) => {
+      app.use("/merchants", createMerchantBillingTelegramRouter(runtime, report));
     });
-
-    const address = server.address() as AddressInfo;
-
-    baseUrl = `http://127.0.0.1:${address.port}`;
+    baseUrl = harness.baseUrl;
   });
 
   afterAll(async () => {
-    if (server) {
-      await new Promise<void>((resolve, reject) => {
-        server.close((error) =>
-          error ? reject(error) : resolve()
-        );
-      });
-    }
-  });
+    await harness?.close();
+  }, 35000);
 
   beforeEach(() => {
     vi.resetAllMocks();

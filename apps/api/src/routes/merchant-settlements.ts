@@ -4,8 +4,12 @@ import {
 
 import {
   Router,
-  type RequestHandler
+  type RequestHandler,
+  type Request
 } from "express";
+import type { ApiMaintenanceRuntime } from "../services/api-maintenance-runtime.js";
+import { createMaintenanceOrdinaryMiddleware } from "../services/api-maintenance-ordinary-middleware.js";
+import { createMaintenanceOrdinaryRouteChain } from "../services/api-maintenance-ordinary-route-chain.js";
 
 import multer from "multer";
 
@@ -41,6 +45,10 @@ import {
   uploadSettlementReceipt
 } from "../services/storage.js";
 
+export function createMerchantSettlementsRouter(
+  runtime: ApiMaintenanceRuntime,
+  reportUnresolved: (error: unknown, request: Request) => void
+) {
 const router = Router();
 
 const settlementReceiptUpload = multer({
@@ -162,7 +170,9 @@ function getSettlementReceiptObjectKey(
     : null;
 }
 
-router.use(requireAuth);
+router.use(createMaintenanceOrdinaryMiddleware(
+  runtime, "merchant-settlements:requireAuth", requireAuth, reportUnresolved
+));
 
 /*
  * Read the merchant's platform-billing summary.
@@ -177,9 +187,10 @@ router.use(requireAuth);
  */
 router.get(
   "/:merchantId/billing/summary",
-  requireMerchantAccess,
-  requireRole("OWNER"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/billing/summary",
+    [requireMerchantAccess, requireRole("OWNER")],
+    async (req, res) => {
     try {
       const merchantId =
         String(
@@ -217,7 +228,7 @@ router.get(
           "Failed to read merchant billing summary"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -233,9 +244,10 @@ router.get(
  */
 router.get(
   "/:merchantId/billing/commissions",
-  requireMerchantAccess,
-  requireRole("OWNER"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/billing/commissions",
+    [requireMerchantAccess, requireRole("OWNER")],
+    async (req, res) => {
     try {
       const merchantId =
         String(
@@ -273,7 +285,7 @@ router.get(
           "Failed to read merchant commission history"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -289,9 +301,10 @@ router.get(
  */
 router.get(
   "/:merchantId/billing/invoices",
-  requireMerchantAccess,
-  requireRole("OWNER"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/billing/invoices",
+    [requireMerchantAccess, requireRole("OWNER")],
+    async (req, res) => {
     try {
       const merchantId =
         String(
@@ -329,7 +342,7 @@ router.get(
           "Failed to read merchant invoice history"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -345,9 +358,10 @@ router.get(
  */
 router.get(
   "/:merchantId/billing/settlements",
-  requireMerchantAccess,
-  requireRole("OWNER"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/billing/settlements",
+    [requireMerchantAccess, requireRole("OWNER")],
+    async (req, res) => {
     try {
       const merchantId =
         String(
@@ -385,7 +399,7 @@ router.get(
           "Failed to read merchant settlement history"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -405,10 +419,10 @@ router.get(
  */
 router.post(
   "/:merchantId/billing/settlements",
-  requireMerchantAccess,
-  requireRole("OWNER"),
-  handleSettlementReceiptUpload,
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "POST /merchants/:merchantId/billing/settlements",
+    [requireMerchantAccess, requireRole("OWNER"), handleSettlementReceiptUpload],
+    async (req, res) => {
     try {
       const merchantId =
         String(
@@ -716,7 +730,7 @@ router.post(
         "Failed to submit merchant settlement"
     });
   }
-  }
+  }, reportUnresolved)
 );
 
 /*
@@ -732,9 +746,10 @@ router.post(
  */
 router.get(
   "/:merchantId/billing/settlements/:settlementId/evidence",
-  requireMerchantAccess,
-  requireRole("OWNER"),
-  async (req, res) => {
+  ...createMaintenanceOrdinaryRouteChain(
+    runtime, "GET /merchants/:merchantId/billing/settlements/:settlementId/evidence",
+    [requireMerchantAccess, requireRole("OWNER")],
+    async (req, res) => {
     try {
       const merchantId =
         String(
@@ -833,7 +848,8 @@ router.get(
           "Failed to read settlement receipt evidence"
       });
     }
-  }
+  }, reportUnresolved)
 );
 
-export default router;
+return router;
+}
